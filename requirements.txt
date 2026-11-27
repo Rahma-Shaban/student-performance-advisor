@@ -1,0 +1,11 @@
+langgraph
+langchain-core
+langchain-google-genai
+scikit-learn
+pandas
+joblib
+chromadb
+sentence-transformers
+neo4j
+python-dotenv
+streamlit
