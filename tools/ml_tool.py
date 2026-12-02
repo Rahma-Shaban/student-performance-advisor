@@ -17,7 +17,6 @@ import json
 
 import pandas as pd
 from sklearn.compose import ColumnTransformer
-from sklearn.ensemble import RandomForestRegressor
 from sklearn.linear_model import LinearRegression
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 from sklearn.model_selection import train_test_split
@@ -68,7 +67,7 @@ def build_preprocessor():
 
 
 def train_model(data_path=DATA_PATH, model_path=MODEL_PATH):
-    """Train and save the pipeline. Returns metadata with metrics."""
+    """Train one LinearRegression pipeline and save it. Returns metadata."""
     model_path = Path(model_path)
     model_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -81,19 +80,9 @@ def train_model(data_path=DATA_PATH, model_path=MODEL_PATH):
     y = df[TARGET].astype(float)
     Xtr, Xte, ytr, yte = train_test_split(X, y, test_size=0.2, random_state=42)
 
-    # baseline: linear regression
-    prep = build_preprocessor()
-    base = Pipeline([("prep", prep), ("reg", LinearRegression())]).fit(Xtr, ytr)
-    bp = base.predict(Xte)
-    base_metrics = {
-        "mae": float(mean_absolute_error(yte, bp)),
-        "rmse": float(mean_squared_error(yte, bp) ** 0.5),
-        "r2": float(r2_score(yte, bp)),
-    }
-
-    # final: random forest
     model = Pipeline([("prep", build_preprocessor()),
-                      ("reg", RandomForestRegressor(n_estimators=200, random_state=42, n_jobs=-1))]).fit(Xtr, ytr)
+                      ("reg", LinearRegression())]).fit(Xtr, ytr)
+
     yp = model.predict(Xte)
     metrics = {
         "mae": float(mean_absolute_error(yte, yp)),
@@ -110,9 +99,8 @@ def train_model(data_path=DATA_PATH, model_path=MODEL_PATH):
         "categorical_features": CATEGORICAL,
         "grade_scale_min": SCALE_MIN,
         "grade_scale_max": SCALE_MAX,
-        "model_name": "RandomForestRegressor",
-        "baseline_model": "LinearRegression",
-        "metrics": {"baseline": base_metrics, "random_forest": metrics},
+        "model_name": "LinearRegression",
+        "metrics": metrics,
         "n_train": int(len(Xtr)),
         "n_test": int(len(Xte)),
     }
@@ -158,7 +146,7 @@ def predict_performance(student_features: dict) -> dict:
             "predicted_grade": None,
             "grade_scale_min": SCALE_MIN,
             "grade_scale_max": SCALE_MAX,
-            "model_name": "RandomForestRegressor",
+            "model_name": "LinearRegression",
             "warnings": [f"Validation error: {e}"],
         }
 
@@ -171,7 +159,7 @@ def predict_performance(student_features: dict) -> dict:
             "predicted_grade": None,
             "grade_scale_min": SCALE_MIN,
             "grade_scale_max": SCALE_MAX,
-            "model_name": "RandomForestRegressor",
+            "model_name": "LinearRegression",
             "warnings": [f"Model not found: {e}. Run `python tools/ml_tool.py` to train."],
         }
 
@@ -182,7 +170,7 @@ def predict_performance(student_features: dict) -> dict:
             "predicted_grade": None,
             "grade_scale_min": SCALE_MIN,
             "grade_scale_max": SCALE_MAX,
-            "model_name": "RandomForestRegressor",
+            "model_name": "LinearRegression",
             "warnings": [f"Prediction error: {e}"],
         }
 
@@ -191,7 +179,7 @@ def predict_performance(student_features: dict) -> dict:
         "predicted_grade": round(grade, 2),
         "grade_scale_min": SCALE_MIN,
         "grade_scale_max": SCALE_MAX,
-        "model_name": "RandomForestRegressor",
+        "model_name": "LinearRegression",
         "warnings": warns,
     }
 
