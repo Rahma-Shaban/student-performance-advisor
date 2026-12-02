@@ -18,19 +18,11 @@
   ],
   "grade_scale_min": 0.0,
   "grade_scale_max": 100.0,
-  "model_name": "RandomForestRegressor",
-  "baseline_model": "LinearRegression",
+  "model_name": "LinearRegression",
   "metrics": {
-    "baseline": {
-      "mae": 1.6111213463123022,
-      "rmse": 2.0205515085050023,
-      "r2": 0.9889832909573145
-    },
-    "random_forest": {
-      "mae": 1.812671159902597,
-      "rmse": 2.267739205854233,
-      "r2": 0.9861229151314097
-    }
+    "mae": 1.6111213463123022,
+    "rmse": 2.0205515085050023,
+    "r2": 0.9889832909573145
   },
   "n_train": 8000,
   "n_test": 2000
