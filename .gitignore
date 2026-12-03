@@ -20,4 +20,15 @@ Thumbs.db
 # Logs
 *.log
 
+# Generated ML artifacts (regenerate with: python tools/ml_tool.py)
 artifacts/model.joblib
+artifacts/model_metadata.json
+
+# Generated ChromaDB vector store (regenerate with: python tools/vector_tool.py)
+# Do not commit large generated vector database unless team decides otherwise
+artifacts/chroma_db/
+
+# Python test caches
+.pytest_cache/
+.coverage
+htmlcov/
