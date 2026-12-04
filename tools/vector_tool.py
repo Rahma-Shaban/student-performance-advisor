@@ -18,8 +18,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from langchain_chroma import Chroma
 from langchain_community.document_loaders import PyPDFLoader
-from langchain_community.vectorstores import Chroma
 from langchain_core.documents import Document
 from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
@@ -31,7 +31,7 @@ ARTIFACTS_DIR = ROOT_DIR / "artifacts"
 CHROMA_DIR = ARTIFACTS_DIR / "chroma_db"
 
 COLLECTION_NAME = "study_material"
-EMBED_MODEL = "paraphrase-multilingual-MiniLM-L12-v2"  # multilingual: ar + en
+EMBED_MODEL = "sentence-transformers/all-MiniLM-L6-v2"  # fast, normalized embeddings (cached locally)
 
 CHUNK_SIZE = 1000
 CHUNK_OVERLAP = 150
@@ -102,6 +102,7 @@ def index_documents(
     )
 
     pdfs = sorted(data_dir.glob("*.pdf"))
+    docs: list[Document] = []
     total_chunks = 0
 
     for pdf_path in pdfs:
@@ -112,7 +113,6 @@ def index_documents(
         loader = PyPDFLoader(str(pdf_path))
         pages = loader.load()
 
-        docs: list[Document] = []
         for page_num, page in enumerate(pages, start=1):
             text = page.page_content or ""
             if not text.strip():
