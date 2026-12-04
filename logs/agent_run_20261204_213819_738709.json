@@ -1,0 +1,28 @@
+{
+  "timestamp": "2026-12-04T21:38:19",
+  "user_query": "if  i study 8 hours and prevois score 55 i have activities with 8 sleepimg hours  with no practice ",
+  "iteration_count": 1,
+  "max_iterations": 5,
+  "iterations": [
+    {
+      "iteration": 1,
+      "timestamp": "2026-12-04T21:38:15",
+      "action": "predict_student_grade",
+      "tool_input": {
+        "extracurricular_activities": "Yes",
+        "sleep_hours": 8,
+        "previous_scores": 55,
+        "hours_studied": 8,
+        "sample_papers_practiced": 0
+      },
+      "tool_output": {
+        "predicted_grade": 49.26,
+        "grade_scale_min": 0.0,
+        "grade_scale_max": 100.0,
+        "model_name": "LinearRegression",
+        "warnings": []
+      }
+    }
+  ],
+  "final_answer": "Based on your new scenario:\n\n- **Hours Studied:** 8 hours\n- **Previous Scores:** 55/100\n- **Extracurricular Activities:** Yes\n- **Sleep Hours:** 8 hours\n- **Sample Papers Practiced:** 0 papers\n\nOur machine learning model predicts your Performance Index for this scenario to be **49.26** (out of 100)."
+}

@@ -1,0 +1,108 @@
+==============================================================================
+STUDENT PERFORMANCE ADVISOR — END-TO-END LANGGRAPH AGENT TEST LOGS
+Generated: 2026-12-04T21:27:16
+==============================================================================
+
+==============================================================================
+Test 1 — Single-Tool Query (Neo4j Curriculum Graph)
+------------------------------------------------------------------------------
+User Query      : What are the prerequisites and learning resources for AI 330?
+Iterations Used : 1 / 5
+JSON Trace File : agent_run_20261204_212722_688730.json
+
+Iteration Log:
+  [Iteration 1] Action: query_curriculum_graph (2026-12-04T21:27:19)
+    Tool Input : {"query_type": "prerequisites", "code": "AI 330"}
+    Tool Output: {"status": "success", "course": {"code": "AI 330", "credits": 3, "level": 3, "name_ar": "تعلم الآلة", "name_en": "Machine Learning"}, "prerequisites": [{"code": "CS 214", "credits": 3, "level": 2, "name_ar": "هياكل البيانات", "name_en": "Data Structures"}, {"code": "ST 121", "credits": 3, "level": 1, "name_ar": "إحصاء واحتمالات - 1", "name_en": "Probability & Statistics I"}]}
+  [Iteration 1] Action: query_curriculum_graph (2026-12-04T21:27:19)
+    Tool Input : {"query_type": "topics_and_resources", "code": "AI 330"}
+    Tool Output: {"status": "success", "course": {"code": "AI 330", "name_ar": "تعلم الآلة", "name_en": "Machine Learning"}, "topics": [{"difficulty": "Intermediate", "name": "Linear & Logistic Regression", "resources": [{"id": "R_ML_01", "title": "Hands-On ML: Training Linear Models", "type": "Book", "url": "https://www.oreilly.com/library/view/hands-on-machine-learning/9781098125967/"}], "id": "T_REG"}]}
+
+Final Grounded Answer:
+Here are the prerequisites and learning resources for **AI 330 (Machine Learning)**:
+
+### Prerequisites
+To enroll in AI 330, you must complete the following prerequisite courses:
+1. **CS 214** – Data Structures (3 credits, Level 2)
+2. **ST 121** – Probability & Statistics I (3 credits, Level 1)
+
+### Topics & Learning Resources
+* **Topic:** Linear & Logistic Regression (Intermediate)
+* **Recommended Resource:** *Hands-On ML: Training Linear Models* ([Book](https://www.oreilly.com/library/view/hands-on-machine-learning/9781098125967/))
+
+==============================================================================
+Test 2 — Multi-Tool Query (ML Prediction + What-If + ChromaDB RAG)
+------------------------------------------------------------------------------
+User Query      : I study 6 hours, scored 75 previously, do extracurriculars (Yes), sleep 7 hours, and practiced 4 sample papers. What is my predicted grade, and what if I study 9 hours and practice 8 sample papers? Also explain the cost function in linear regression from our study notes.
+Iterations Used : 1 / 5
+JSON Trace File : agent_run_20261204_212748_498555.json
+
+Iteration Log:
+  [Iteration 1] Action: predict_student_grade (2026-12-04T21:27:25)
+    Tool Input : {"sample_papers_practiced": 4, "previous_scores": 75, "hours_studied": 6, "sleep_hours": 7, "extracurricular_activities": "Yes"}
+    Tool Output: {"predicted_grade": 64.18, "grade_scale_min": 0.0, "grade_scale_max": 100.0, "model_name": "LinearRegression", "warnings": []}
+  [Iteration 1] Action: predict_student_grade (2026-12-04T21:27:25)
+    Tool Input : {"hours_studied": 9, "previous_scores": 75, "sleep_hours": 7, "extracurricular_activities": "Yes", "sample_papers_practiced": 8}
+    Tool Output: {"predicted_grade": 73.51, "grade_scale_min": 0.0, "grade_scale_max": 100.0, "model_name": "LinearRegression", "warnings": []}
+  [Iteration 1] Action: search_study_guides (2026-12-04T21:27:45)
+    Tool Input : {"query": "cost function in linear regression"}
+    Tool Output: {"status": "success", "query": "cost function in linear regression", "count": 4, "results": [{"content": "Linear Regression (Cost Function)\n In linear regression, the cost function measures the difference between\nthe predicted values (obtained from the regression line) and the actual\nvalues.\n The most commonly used cost function for linear regression is the mean\nsquared error (MSE) which ca... (truncated for summary; full output in JSON log)
+
+Final Grounded Answer:
+### 1. Grade Prediction & What-If Scenario
+
+* **Current Scenario:** 
+  * **Inputs:** 6 hours studied, 75 previous score, Yes for extracurriculars, 7 hours sleep, 4 sample papers.
+  * **Predicted Performance Index:** **64.18** / 100
+
+* **What-If Scenario:** 
+  * **Inputs:** 9 hours studied (increased by 3), 8 sample papers practiced (increased by 4), with the same previous score (75), extracurriculars (Yes), and sleep (7 hours).
+  * **Predicted Performance Index:** **73.51** / 100
+
+**Comparison:** Increasing your study time to 9 hours and practicing 8 sample papers raises your predicted performance index by **+9.33 points** (from 64.18 to 73.51).
+
+---
+
+### 2. Explanation of the Cost Function in Linear Regression (from Study Notes)
+
+Based on your course materials (`Week 3.pdf` and `Linear_Regression_section.pdf`):
+
+* **Definition:** The cost function measures the difference between the predicted values (obtained from the regression line/hypothesis function $h_\theta(x)$) and the actual target values ($y$).
+* **Mean Squared Error (MSE):** The most commonly used cost function for linear regression calculates the average of the squared differences between the predicted and actual values.
+* **Objective Function:** The primary goal (objective) is to minimize the cost function $J(\theta_0, \theta_1)$ by choosing the optimal model parameters (weights/coefficients $\theta_0, \theta_1$) so that the hypothesis $h_\theta(x)$ stays as close as possible to the actual output $y$ across all training examples.
+
+==============================================================================
+Test 3 — Missing Information Handling (Ask User Instead of Guessing)
+------------------------------------------------------------------------------
+User Query      : Can you predict my final grade? I study 7 hours a day.
+Iterations Used : 0 / 5
+JSON Trace File : agent_run_20261204_212749_838410.json
+
+Iteration Log:
+  (No tools called — agent responded directly / requested missing information)
+
+Final Grounded Answer:
+To predict your final grade (Performance Index), I need a few more details about your study habits as required by our prediction model. 
+
+Could you please provide the following missing information?
+1. **Previous Scores** (out of 100)
+2. **Extracurricular Activities** ("Yes" or "No")
+3. **Sleep Hours** (average hours per day)
+4. **Sample Papers Practiced** (number of practice papers solved, 0–20)
+
+Once you provide these details, I'll be happy to run the prediction for you! (You currently study 7 hours a day).
+
+==============================================================================
+Test 4 — Error / Not-Found Handling (Nonexistent Course Code)
+------------------------------------------------------------------------------
+User Query      : What are the prerequisites for course XX 999?
+Iterations Used : 1 / 5
+JSON Trace File : agent_run_20261204_212754_528563.json
+
+Iteration Log:
+  [Iteration 1] Action: query_curriculum_graph (2026-12-04T21:27:52)
+    Tool Input : {"query_type": "prerequisites", "code": "XX 999"}
+    Tool Output: {"status": "not_found", "message": "Course 'XX 999' was not found in the graph."}
+
+Final Grounded Answer:
+I'm sorry, but course "XX 999" was not found in the university curriculum graph. Please check the course code and try again (for example: AI 330, CS 214, etc.).

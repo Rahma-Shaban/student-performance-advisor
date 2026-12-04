@@ -1,0 +1,8 @@
+{
+  "timestamp": "2026-12-04T21:35:19",
+  "user_query": "i want to predict my exam grades  ",
+  "iteration_count": 0,
+  "max_iterations": 5,
+  "iterations": [],
+  "final_answer": "I would be happy to help you predict your exam performance! \n\nTo use our prediction model accurately, please provide the following 5 details:\n1. **Hours Studied** (daily or weekly average, 0–24)\n2. **Previous Scores** (prior exam score out of 100)\n3. **Extracurricular Activities** (Yes or No)\n4. **Sleep Hours** (average sleep per day, 0–24)\n5. **Sample Papers Practiced** (number of practice question papers solved, 0–20)\n\nOnce you share these, I'll calculate your predicted Performance Index right away!"
+}

@@ -1,0 +1,443 @@
+{
+  "timestamp": "2026-12-04T21:32:08",
+  "user_query": "if  i study ai what subjects that should i done before studying ",
+  "iteration_count": 1,
+  "max_iterations": 5,
+  "iterations": [
+    {
+      "iteration": 1,
+      "timestamp": "2026-12-04T21:31:58",
+      "action": "query_curriculum_graph",
+      "tool_input": {
+        "code": "AI",
+        "query_type": "department_curriculum"
+      },
+      "tool_output": {
+        "status": "success",
+        "department": {
+          "code": "AI",
+          "name_ar": "الذكاء الاصطناعي",
+          "total_graduation_credits": 144,
+          "name_en": "Artificial Intelligence"
+        },
+        "requirements": [
+          {
+            "courses": [
+              {
+                "code": "CS 111",
+                "course_type": "Mandatory",
+                "credits": 3,
+                "level": 1,
+                "name_ar": "مقدمة في الحاسبات",
+                "name_en": "Intro to Computers"
+              },
+              {
+                "code": "CS 112",
+                "course_type": "Mandatory",
+                "credits": 3,
+                "level": 1,
+                "name_ar": "برمجة الحاسب - 1",
+                "name_en": "Programming I"
+              },
+              {
+                "code": "IT 111",
+                "course_type": "Mandatory",
+                "credits": 3,
+                "level": 1,
+                "name_ar": "إلكترونيات",
+                "name_en": "Electronics"
+              },
+              {
+                "code": "MA 111",
+                "course_type": "Mandatory",
+                "credits": 3,
+                "level": 1,
+                "name_ar": "رياضيات - 1",
+                "name_en": "Mathematics I"
+              },
+              {
+                "code": "MA 112",
+                "course_type": "Mandatory",
+                "credits": 3,
+                "level": 1,
+                "name_ar": "تراكيب محددة",
+                "name_en": "Discrete Mathematics"
+              },
+              {
+                "code": "MA 113",
+                "course_type": "Mandatory",
+                "credits": 3,
+                "level": 1,
+                "name_ar": "رياضيات - 2",
+                "name_en": "Mathematics II"
+              },
+              {
+                "code": "PH 111",
+                "course_type": "Mandatory",
+                "credits": 3,
+                "level": 1,
+                "name_ar": "فيزياء",
+                "name_en": "Physics"
+              },
+              {
+                "code": "ST 121",
+                "course_type": "Mandatory",
+                "credits": 3,
+                "level": 1,
+                "name_ar": "إحصاء واحتمالات - 1",
+                "name_en": "Probability & Statistics I"
+              },
+              {
+                "code": "CS 213",
+                "course_type": "Mandatory",
+                "credits": 3,
+                "level": 2,
+                "name_ar": "برمجة الحاسبات - 2",
+                "name_en": "Programming II (OOP)"
+              },
+              {
+                "code": "CS 214",
+                "course_type": "Mandatory",
+                "credits": 3,
+                "level": 2,
+                "name_ar": "هياكل البيانات",
+                "name_en": "Data Structures"
+              },
+              {
+                "code": "CS 215",
+                "course_type": "Mandatory",
+                "credits": 3,
+                "level": 2,
+                "name_ar": "تنظيم الملفات",
+                "name_en": "File Organization"
+              },
+              {
+                "code": "CS 221",
+                "course_type": "Mandatory",
+                "credits": 3,
+                "level": 2,
+                "name_ar": "تصميم منطقي",
+                "name_en": "Logic Design"
+              },
+              {
+                "code": "CS 241",
+                "course_type": "Mandatory",
+                "credits": 3,
+                "level": 2,
+                "name_ar": "نظم التشغيل - 1",
+                "name_en": "Operating Systems I"
+              },
+              {
+                "code": "CS 251",
+                "course_type": "Mandatory",
+                "credits": 3,
+                "level": 2,
+                "name_ar": "هندسة البرمجيات - 1",
+                "name_en": "Software Engineering I"
+              },
+              {
+                "code": "CS 252",
+                "course_type": "Mandatory",
+                "credits": 3,
+                "level": 2,
+                "name_ar": "تكنولوجيا الويب",
+                "name_en": "Web Technology"
+              },
+              {
+                "code": "HU 222",
+                "course_type": "Elective",
+                "credits": 3,
+                "level": 2,
+                "name_ar": "أخلاقيات المهنة",
+                "name_en": "Professional Ethics"
+              },
+              {
+                "code": "IS 211",
+                "course_type": "Mandatory",
+                "credits": 3,
+                "level": 2,
+                "name_ar": "نظم قواعد البيانات - 1",
+                "name_en": "Database Systems I"
+              },
+              {
+                "code": "IS 231",
+                "course_type": "Mandatory",
+                "credits": 3,
+                "level": 2,
+                "name_ar": "أساسيات نظم المعلومات",
+                "name_en": "Fundamentals of IS"
+              },
+              {
+                "code": "IS 240",
+                "course_type": "Mandatory",
+                "credits": 3,
+                "level": 2,
+                "name_ar": "بحوث العمليات",
+                "name_en": "Operations Research"
+              },
+              {
+                "code": "IT 221",
+                "course_type": "Mandatory",
+                "credits": 3,
+                "level": 2,
+                "name_ar": "تراسل البيانات",
+                "name_en": "Data Communication"
+              },
+              {
+                "code": "IT 222",
+                "course_type": "Mandatory",
+                "credits": 3,
+                "level": 2,
+                "name_ar": "شبكات الحاسب - 1",
+                "name_en": "Computer Networks I"
+              },
+              {
+                "code": "MA 214",
+                "course_type": "Mandatory",
+                "credits": 3,
+                "level": 2,
+                "name_ar": "الجبر الخطي",
+                "name_en": "Linear Algebra"
+              },
+              {
+                "code": "MA 215",
+                "course_type": "Elective",
+                "credits": 3,
+                "level": 2,
+                "name_ar": "التحليل العددي",
+                "name_en": "Numerical Analysis"
+              },
+              {
+                "code": "ST 122",
+                "course_type": "Elective",
+                "credits": 3,
+                "level": 2,
+                "name_ar": "إحصاء واحتمالات - 2",
+                "name_en": "Probability & Statistics II"
+              }
+            ],
+            "name_ar": "متطلبات الكلية",
+            "total_credits": 72,
+            "mandatory_credits": 63,
+            "elective_credits": 9,
+            "id": "REQ_COL",
+            "name_en": "College Requirements"
+          },
+          {
+            "courses": [
+              {
+                "code": "HU 111",
+                "course_type": "Mandatory",
+                "credits": 2,
+                "level": 1,
+                "name_ar": "لغة إنجليزية - 1",
+                "name_en": "English I"
+              },
+              {
+                "code": "HU 112",
+                "course_type": "Mandatory",
+                "credits": 2,
+                "level": 1,
+                "name_ar": "لغة إنجليزية - 2",
+                "name_en": "English II"
+              },
+              {
+                "code": "HU 121",
+                "course_type": "Elective",
+                "credits": 3,
+                "level": 1,
+                "name_ar": "مبادئ الاقتصاد",
+                "name_en": "Fundamentals of Economics"
+              },
+              {
+                "code": "HU 313",
+                "course_type": "Mandatory",
+                "credits": 2,
+                "level": 3,
+                "name_ar": "حقوق الإنسان ومكافحة الفساد",
+                "name_en": "Human Rights"
+              },
+              {
+                "code": "HU 331",
+                "course_type": "Elective",
+                "credits": 3,
+                "level": 3,
+                "name_ar": "مهارات التفاوض والاتصال",
+                "name_en": "Communication Skills"
+              }
+            ],
+            "name_ar": "متطلبات عامة",
+            "total_credits": 12,
+            "mandatory_credits": 6,
+            "elective_credits": 6,
+            "id": "REQ_GEN",
+            "name_en": "General Requirements"
+          },
+          {
+            "courses": [
+              {
+                "code": "AI 310",
+                "course_type": "Mandatory",
+                "credits": 3,
+                "level": 3,
+                "name_ar": "الذكاء الاصطناعي",
+                "name_en": "Artificial Intelligence"
+              },
+              {
+                "code": "AI 320",
+                "course_type": "Mandatory",
+                "credits": 3,
+                "level": 3,
+                "name_ar": "نظرية التحسين المحدبة",
+                "name_en": "Convex Optimization Theory"
+              },
+              {
+                "code": "AI 330",
+                "course_type": "Mandatory",
+                "credits": 3,
+                "level": 3,
+                "name_ar": "تعلم الآلة",
+                "name_en": "Machine Learning"
+              },
+              {
+                "code": "AI 335",
+                "course_type": "Mandatory",
+                "credits": 3,
+                "level": 3,
+                "name_ar": "الشبكات العصبية والتعلم العميق",
+                "name_en": "Neural Networks & Deep Learning"
+              },
+              {
+                "code": "AI 340",
+                "course_type": "Mandatory",
+                "credits": 3,
+                "level": 3,
+                "name_ar": "تمثيل المعرفة والاستدلال",
+                "name_en": "Knowledge Representation"
+              },
+              {
+                "code": "AI 350",
+                "course_type": "Mandatory",
+                "credits": 3,
+                "level": 3,
+                "name_ar": "التخطيط الآلي والبحث",
+                "name_en": "Automated Planning & Search"
+              },
+              {
+                "code": "AI 360",
+                "course_type": "Mandatory",
+                "credits": 3,
+                "level": 3,
+                "name_ar": "معالجة اللغات الطبيعية",
+                "name_en": "Natural Language Processing"
+              },
+              {
+                "code": "AI 370",
+                "course_type": "Mandatory",
+                "credits": 3,
+                "level": 3,
+                "name_ar": "تعلم الآلة المتقدم",
+                "name_en": "Advanced Machine Learning"
+              },
+              {
+                "code": "AI 410",
+                "course_type": "Mandatory",
+                "credits": 3,
+                "level": 4,
+                "name_ar": "التعلم المعزز",
+                "name_en": "Reinforcement Learning"
+              },
+              {
+                "code": "AI 420",
+                "course_type": "Mandatory",
+                "credits": 3,
+                "level": 4,
+                "name_ar": "الرؤية الحاسوبية العميقة",
+                "name_en": "Deep Computer Vision"
+              },
+              {
+                "code": "AI 430",
+                "course_type": "Mandatory",
+                "credits": 3,
+                "level": 4,
+                "name_ar": "الذكاء التوليدي والنماذج اللغوية",
+                "name_en": "Generative AI & LLMs"
+              },
+              {
+                "code": "AI 440",
+                "course_type": "Mandatory",
+                "credits": 3,
+                "level": 4,
+                "name_ar": "نظم الوكلاء المتعددين",
+                "name_en": "Multi-Agent Systems"
+              },
+              {
+                "code": "AI 450",
+                "course_type": "Mandatory",
+                "credits": 3,
+                "level": 4,
+                "name_ar": "نشر وتشغيل نماذج AI",
+                "name_en": "MLOps & AI Deployment"
+              },
+              {
+                "code": "AI 460",
+                "course_type": "Mandatory",
+                "credits": 3,
+                "level": 4,
+                "name_ar": "أخلاقيات وتفسير AI",
+                "name_en": "AI Ethics & Explainability"
+              },
+              {
+                "code": "AI 471",
+                "course_type": "Elective",
+                "credits": 3,
+                "level": 4,
+                "name_ar": "الروبوتات الذاتية",
+                "name_en": "Autonomous Robotics"
+              },
+              {
+                "code": "AI 472",
+                "course_type": "Elective",
+                "credits": 3,
+                "level": 4,
+                "name_ar": "الذكاء الاصطناعي الطبي",
+                "name_en": "AI in Healthcare"
+              },
+              {
+                "code": "AI 473",
+                "course_type": "Elective",
+                "credits": 3,
+                "level": 4,
+                "name_ar": "معالجة الصوت والكلام",
+                "name_en": "Speech & Audio Processing"
+              },
+              {
+                "code": "AI 491",
+                "course_type": "Elective",
+                "credits": 3,
+                "level": 4,
+                "name_ar": "موضوعات مختارة في AI",
+                "name_en": "Selected Topics in AI"
+              },
+              {
+                "code": "AI 498",
+                "course_type": "Mandatory",
+                "credits": 6,
+                "level": 4,
+                "name_ar": "مشروع تخرج الذكاء الاصطناعي",
+                "name_en": "Graduation Project (AI)"
+              }
+            ],
+            "name_ar": "متطلبات تخصص الذكاء الاصطناعي",
+            "total_credits": 60,
+            "mandatory_credits": 48,
+            "elective_credits": 12,
+            "id": "REQ_MAJ_AI",
+            "name_en": "AI Major Requirements"
+          }
+        ]
+      }
+    }
+  ],
+  "final_answer": "To study **Artificial Intelligence (AI)**, you typically need to complete foundational college requirements (such as programming, mathematics, statistics, and data structures) before diving into specialized AI courses. \n\nHere are the key subjects and foundational courses required in the AI curriculum:\n\n### 1. Foundational College Requirements (Level 1 & 2)\nBefore taking advanced AI courses, you should complete these core subjects:\n* **Programming & Computer Science:**\n  * **CS 112:** Programming I (`Programming I`)\n  * **CS 213:** Programming II (OOP) (`Programming II (OOP)`)\n  * **CS 214:** هياكل البيانات (`Data Structures`)\n* **Mathematics & Statistics:**\n  * **MA 111 & MA 113:** رياضيات 1 و 2 (`Mathematics I & II`)\n  * **MA 112:** تراكيب محددة (`Discrete Mathematics`)\n  * **MA 214:** الجبر الخطي (`Linear Algebra` - essential for understanding vectors, matrices, and neural networks)\n  * **ST 121:** إحصاء واحتمالات - 1 (`Probability & Statistics I`)\n\n---\n\n### 2. Core AI Major Subjects (Level 3 & 4)\nOnce you have completed the prerequisites, you progress into the specialized AI curriculum:\n* **AI 310:** الذكاء الاصطناعي (`Artificial Intelligence`)\n* **AI 320:** نظرية التحسين المحدبة (`Convex Optimization Theory`)\n* **AI 330:** تعلم الآلة (`Machine Learning`)\n* **AI 335:** الشبكات العصبية والتعلم العميق (`Neural Networks & Deep Learning`)\n* **AI 340:** تمثيل المعرفة والاستدلال (`Knowledge Representation`)\n* **AI 350:** التخطيط الآلي والبحث (`Automated Planning & Search`)\n* **AI 360:** معالجة اللغات الطبيعية (`Natural Language Processing`)\n* **AI 370:** تعلم الآلة المتقدم (`Advanced Machine Learning`)\n* **AI 410:** التعلم المعزز (`Reinforcement Learning`)\n* **AI 420:** الرؤية الحاسوبية العميقة (`Deep Computer Vision`)\n* **AI 430:** الذكاء التوليدي والنماذج اللغوية (`Generative AI & LLMs`)\n* **AI 450:** نشر وتشغيل نماذج AI (`MLOps & AI Deployment`)\n* **AI 460:** أخلاقيات وتفسير AI (`AI Ethics & Explainability`)\n\nIf you want to check the prerequisites for a specific advanced course (e.g., *AI 330 Machine Learning*), let me know the course code!"
+}

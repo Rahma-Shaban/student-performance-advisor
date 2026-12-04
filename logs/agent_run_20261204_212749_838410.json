@@ -1,0 +1,8 @@
+{
+  "timestamp": "2026-12-04T21:27:49",
+  "user_query": "Can you predict my final grade? I study 7 hours a day.",
+  "iteration_count": 0,
+  "max_iterations": 5,
+  "iterations": [],
+  "final_answer": "To predict your final grade (Performance Index), I need a few more details about your study habits as required by our prediction model. \n\nCould you please provide the following missing information?\n1. **Previous Scores** (out of 100)\n2. **Extracurricular Activities** (\"Yes\" or \"No\")\n3. **Sleep Hours** (average hours per day)\n4. **Sample Papers Practiced** (number of practice papers solved, 0–20)\n\nOnce you provide these details, I'll be happy to run the prediction for you! (You currently study 7 hours a day)."
+}
