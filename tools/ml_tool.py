@@ -1,16 +1,3 @@
-"""
-Student Performance Advisor — ML regression tool (Developer 1, Workstream A).
-
-Predicts Performance Index (0–100) from features available before the final
-assessment. Follows DEVELOPER_1_ML_RAG_GUI.md section 3.
-
-Public function:
-    predict_performance(student_features: dict) -> dict
-
-Standalone training:
-    python tools/ml_tool.py
-"""
-
 from pathlib import Path
 import joblib
 import json
@@ -23,14 +10,12 @@ from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
-# ------------------------------------------------------------------ paths
 ROOT_DIR = Path(__file__).resolve().parents[1]
 DATA_PATH = ROOT_DIR / "data" / "Student_Performance.csv"
 ARTIFACTS_DIR = ROOT_DIR / "artifacts"
 MODEL_PATH = ARTIFACTS_DIR / "model.joblib"
 METADATA_PATH = ARTIFACTS_DIR / "model_metadata.json"
 
-# ------------------------------------------------------------------ schema
 TARGET = "Performance Index"
 FEATURES = [
     "Hours Studied",
@@ -67,7 +52,6 @@ def build_preprocessor():
 
 
 def train_model(data_path=DATA_PATH, model_path=MODEL_PATH):
-    """Train one LinearRegression pipeline and save it. Returns metadata."""
     model_path = Path(model_path)
     model_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -110,7 +94,6 @@ def train_model(data_path=DATA_PATH, model_path=MODEL_PATH):
 
 
 def _validate(f):
-    """Return warnings; raise on missing / wrong-type features."""
     warns = []
     if not isinstance(f, dict):
         raise TypeError("student_features must be a dict")
@@ -137,7 +120,6 @@ def _validate(f):
 
 
 def predict_performance(student_features: dict) -> dict:
-    """Return a numerical grade prediction plus validation metadata."""
     warns = []
     try:
         warns.extend(_validate(student_features))
