@@ -134,9 +134,9 @@ def index_documents(
 
 def search_study_material(
     query: str,
-    top_k: int = 4,
+    top_k: int = 6,
     language: str | None = None,
-    distance_threshold: float = 1.5,
+    distance_threshold: float = 20.0,
 ) -> list[dict]:
     """Return relevant passages with source/page metadata from ChromaDB via LangChain."""
     if not isinstance(query, str) or not query.strip() or top_k <= 0:
