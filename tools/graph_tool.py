@@ -10,9 +10,16 @@ from dotenv import load_dotenv
 from neo4j import GraphDatabase
 from neo4j.exceptions import Neo4jError, ServiceUnavailable
 
+try:
+    import certifi
+except ImportError:
+    certifi = None
+
 ROOT_DIR = Path(__file__).resolve().parents[1]
 SEED_CYPHER_PATH = ROOT_DIR / "artifacts" / "seed_graph.cypher"
 load_dotenv(ROOT_DIR / ".env")
+if certifi is not None:
+    os.environ.setdefault("SSL_CERT_FILE", certifi.where())
 
 VALID_DEPARTMENTS = ("CS", "IS", "IT", "AI")
 NEO4J_DATABASE = os.getenv("NEO4J_DATABASE", "").strip() or None

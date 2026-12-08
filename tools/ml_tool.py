@@ -1,6 +1,7 @@
 import json
 import math
 import os
+import sys
 from pathlib import Path
 
 import joblib
@@ -175,4 +176,28 @@ def predict_performance(student_features: dict) -> dict:
 
 
 if __name__ == "__main__":
-    print(json.dumps(train_model(), indent=2))
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+
+    print("1. Train Model:", json.dumps(train_model(), indent=2))
+
+    sample_student = {
+        "Hours Studied": 7,
+        "Previous Scores": 85,
+        "Extracurricular Activities": "Yes",
+        "Sleep Hours": 7,
+        "Sample Question Papers Practiced": 5,
+    }
+    print(
+        "2. Predict Performance (Valid):",
+        json.dumps(predict_performance(sample_student), indent=2),
+    )
+
+    invalid_student = {
+        "Hours Studied": 7,
+        "Previous Scores": 85,
+    }
+    print(
+        "3. Predict Performance (Invalid/Missing):",
+        json.dumps(predict_performance(invalid_student), indent=2),
+    )

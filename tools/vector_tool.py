@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -186,4 +187,23 @@ def search_study_material(
 
 
 if __name__ == "__main__":
-    print(json.dumps(index_documents(), indent=2))
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+
+    print("1. Index Documents:", json.dumps(index_documents(), indent=2, ensure_ascii=False))
+
+    sample_query = "linear regression"
+    results = search_study_material(query=sample_query, top_k=3)
+    preview = [
+        {
+            "source_file": r["source_file"],
+            "page": r["page"],
+            "distance": round(r["distance"], 4),
+            "snippet": r["content"][:250].replace("\n", " ").strip() + "...",
+        }
+        for r in results
+    ]
+    print(
+        f"2. Search Study Material ('{sample_query}'):",
+        json.dumps(preview, indent=2, ensure_ascii=False),
+    )
