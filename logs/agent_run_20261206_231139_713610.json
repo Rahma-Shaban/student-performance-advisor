@@ -1,0 +1,8 @@
+{
+  "timestamp": "2026-12-06T23:11:39",
+  "user_query": "What is my expected performance index?",
+  "total_tool_rounds": 0,
+  "max_rounds": 5,
+  "iterations": [],
+  "final_answer": "To predict your expected performance index, I need a few more details from you. \n\nPlease provide the following 5 missing pieces of information:\n1. **Hours Studied**\n2. **Previous Scores**\n3. **Extracurricular Activities** (Yes/No)\n4. **Sleep Hours**\n5. **Sample Question Papers Practiced**\n\nOnce you share these details, I will be happy to calculate your expected performance index!"
+}

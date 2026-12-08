@@ -1,0 +1,9 @@
+{
+  "timestamp": "2026-12-08T16:36:24",
+  "user_query": "i want to predict my grades",
+  "total_tool_rounds": 0,
+  "max_rounds": 5,
+  "stop_reason": "missing_info",
+  "iterations": [],
+  "final_answer": "To predict your grades, I need a few more details from you. Please provide the following 5 pieces of information:\n\n1. **Hours Studied**\n2. **Previous Scores**\n3. **Extracurricular Activities** (Yes or No)\n4. **Sleep Hours**\n5. **Sample Question Papers Practiced**\n\nOnce you share these details, I'll be happy to calculate your predicted grade!"
+}
