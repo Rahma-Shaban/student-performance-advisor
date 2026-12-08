@@ -1,16 +1,3 @@
-"""
-Student Performance Advisor — ChromaDB RAG tool (Developer 1, Workstream B).
-
-Semantic search over English academic study materials.
-English-only queries supported; Arabic queries return an empty list.
-
-Public function:
-    search_study_material(query: str, top_k: int = 4) -> list[dict]
-
-Standalone indexing:
-    python tools/vector_tool.py
-"""
-
 from __future__ import annotations
 
 import json
@@ -24,7 +11,6 @@ from langchain_core.documents import Document
 from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-# ------------------------------------------------------------------ paths
 ROOT_DIR = Path(__file__).resolve().parents[1]
 DATA_DIR = ROOT_DIR / "data" / "Data Science Sections"
 ARTIFACTS_DIR = ROOT_DIR / "artifacts"
@@ -50,7 +36,6 @@ def _is_arabic(text: str) -> bool:
     return bool(re.search(r"[\u0600-\u06FF]", text))
 
 
-# ------------------------------------------------------------------ embedding
 _embeddings: HuggingFaceEmbeddings | None = None
 
 
@@ -62,7 +47,7 @@ def _get_embeddings() -> HuggingFaceEmbeddings:
     return _embeddings
 
 
-# ------------------------------------------------------------------ indexing
+
 def index_documents(
     data_dir: str | Path = DATA_DIR, chroma_dir: str | Path = CHROMA_DIR
 ) -> dict:
@@ -76,7 +61,7 @@ def index_documents(
 
     embeddings = _get_embeddings()
 
-    # Repeatable: delete existing collection so re-running doesn't duplicate
+
     try:
         Chroma(
             collection_name=COLLECTION_NAME,
@@ -141,20 +126,14 @@ def index_documents(
     }
 
 
-# ------------------------------------------------------------------ search
+
 def search_study_material(
     query: str,
     top_k: int = 4,
     distance_threshold: float = 1.5,
 ) -> list[dict]:
-    """Return relevant passages with source/page metadata from ChromaDB via LangChain.
+    """Return relevant passages with source/page metadata from ChromaDB via LangChain."""
 
-    English-only queries supported. If the query contains Arabic characters,
-    an empty list is returned (the agent/UI should ask the user to ask in English).
-    Results farther than ``distance_threshold`` are dropped so that
-    irrelevant queries return an empty list instead of fabricated material.
-    """
-    # Reject Arabic queries — index contains English content only
     if _is_arabic(query):
         return []
 
