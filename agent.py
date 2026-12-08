@@ -153,7 +153,8 @@ def query_curriculum_graph(
 
     Args:
         query_type: "prerequisites", "topics_and_resources", or "department_curriculum".
-        code: Course code (e.g., "AI 330") or department code ("CS", "IS", "IT", "AI").
+        code: Course code or course name (e.g., "AI 330", "Convex Optimization Theory")
+              or department code ("CS", "IS", "IT", "AI").
     """
     if query_type == "prerequisites":
         result = get_course_prerequisites(code)
@@ -194,9 +195,9 @@ Available tools:
    - For "what-if" comparisons, call this tool for both scenarios.
 2. `search_study_guides`: Searches English Data Science course PDFs in ChromaDB (Linear Regression, Perceptron, Matrix Multiplication, Chunking, Vectors/Embeddings, LLM Context Windows & RAG, Weeks 1-3). If the student asks in Arabic, translate the search query to English before calling this tool.
 3. `query_curriculum_graph`: Queries Neo4j for:
-   - `prerequisites` (e.g., code="AI 330")
-   - `topics_and_resources` (e.g., code="AI 330")
-   - `department_curriculum` (code="CS", "IS", "IT", or "AI")
+   - `prerequisites`: Accepts a course code OR course name (e.g., code="AI 330" or code="Convex Optimization Theory") and returns course details, department(s), and prerequisites.
+   - `topics_and_resources`: Accepts a course code OR course name (e.g., code="AI 330" or code="Convex Optimization Theory").
+   - `department_curriculum`: Accepts a department code (code="CS", "IS", "IT", or "AI").
 
 Decision Rules:
 - You may call multiple tools in one round if they are independent, or chain across rounds when one tool's result reveals what to look up next.
