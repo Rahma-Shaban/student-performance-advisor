@@ -1,4 +1,3 @@
-"""Neo4j Knowledge Graph tool for the Student Performance Advisor."""
 
 import atexit
 import json
@@ -18,7 +17,6 @@ load_dotenv(ROOT_DIR / ".env")
 VALID_DEPARTMENTS = ("CS", "IS", "IT", "AI")
 NEO4J_DATABASE = os.getenv("NEO4J_DATABASE", "").strip() or None
 
-# Shared Neo4j driver reused across queries instead of reconnecting each time
 _driver = None
 
 
@@ -77,7 +75,6 @@ def seed_database(cypher_path=SEED_CYPHER_PATH):
 
     path = Path(cypher_path)
 
-    # Read the Cypher file
     try:
         code = path.read_text(encoding="utf-8")
     except OSError as e:
@@ -86,12 +83,10 @@ def seed_database(cypher_path=SEED_CYPHER_PATH):
             "message": f"Could not read seed file '{path}': {e}"
         }
 
-    # Remove full-line comments
     lines = code.splitlines()
     lines = [line for line in lines if not line.strip().startswith("//")]
     code = "\n".join(lines)
 
-    # Split the file into separate Cypher statements
     statements = [stmt.strip() for stmt in code.split(";") if stmt.strip()]
 
     if not statements:
@@ -100,7 +95,6 @@ def seed_database(cypher_path=SEED_CYPHER_PATH):
             "message": f"Seed file '{path}' contains no Cypher statements."
         }
 
-    # Execute each statement in Neo4j
     try:
         with get_driver().session(database=NEO4J_DATABASE) as session:
             for statement in statements:
@@ -125,41 +119,69 @@ def seed_database(cypher_path=SEED_CYPHER_PATH):
     }
 
 
-def get_course_prerequisites(course_code):
-    """Return a course and its prerequisite courses."""
-    if not isinstance(course_code, str) or not course_code.strip():
-        return {"status": "error", "message": "Please provide a valid course code (e.g., 'AI 330')."}
+# Match a course by exact code first, then exact English/Arabic name, then partial name
+MATCH_COURSE = """
+MATCH (c:Course)
+WHERE c.code = $code
+   OR toLower(c.name_en) = toLower($raw)
+   OR c.name_ar = $raw
+   OR toLower(c.name_en) CONTAINS toLower($raw)
+   OR c.name_ar CONTAINS $raw
+WITH c
+ORDER BY CASE
+    WHEN c.code = $code THEN 0
+    WHEN toLower(c.name_en) = toLower($raw) OR c.name_ar = $raw THEN 1
+    ELSE 2
+END, size(c.name_en)
+LIMIT 1
+"""
 
-    code = normalize_course_code(course_code)
-    query = """
-    MATCH (c:Course {code: $code})
+
+def get_course_prerequisites(course_code):
+    """Return a course, its department(s), and its prerequisite courses (by code or name)."""
+    if not isinstance(course_code, str) or not course_code.strip():
+        return {"status": "error", "message": "Please provide a valid course code or name (e.g., 'AI 330' or 'Machine Learning')."}
+
+    raw = course_code.strip()
+    code = normalize_course_code(raw)
+    query = MATCH_COURSE + """
     OPTIONAL MATCH (c)-[:HAS_PREREQUISITE]->(pre:Course)
+    OPTIONAL MATCH (d:Department)-[:HAS_REQUIREMENT]->(:Requirement)-[:INCLUDES]->(c)
     RETURN c {.code, .name_en, .name_ar, .level, .credits} AS course,
-           pre {.code, .name_en, .name_ar, .level, .credits} AS prereq
-    ORDER BY pre.code
+           pre {.code, .name_en, .name_ar, .level, .credits} AS prereq,
+           d.code AS dept
+    ORDER BY pre.code, d.code
     """
-    rows = run_query(query, {"code": code})
+    rows = run_query(query, {"code": code, "raw": raw})
     if isinstance(rows, dict):
         return rows
     if not rows:
-        return {"status": "not_found", "message": f"Course '{code}' was not found in the graph."}
+        return {"status": "not_found", "message": f"Course '{raw}' was not found in the graph."}
 
     prereqs = []
+    departments = []
     for row in rows:
         if row["prereq"] and row["prereq"] not in prereqs:
             prereqs.append(row["prereq"])
+        if row["dept"] and row["dept"] not in departments:
+            departments.append(row["dept"])
 
-    return {"status": "success", "course": rows[0]["course"], "prerequisites": prereqs}
+    return {
+        "status": "success",
+        "course": rows[0]["course"],
+        "departments": departments,
+        "prerequisites": prereqs,
+    }
 
 
 def get_course_topics_and_resources(course_code):
-    """Return topics and learning resources linked to a course."""
+    """Return topics and learning resources linked to a course (by code or name)."""
     if not isinstance(course_code, str) or not course_code.strip():
-        return {"status": "error", "message": "Please provide a valid course code (e.g., 'AI 330')."}
+        return {"status": "error", "message": "Please provide a valid course code or name (e.g., 'AI 330' or 'Machine Learning')."}
 
-    code = normalize_course_code(course_code)
-    query = """
-    MATCH (c:Course {code: $code})
+    raw = course_code.strip()
+    code = normalize_course_code(raw)
+    query = MATCH_COURSE + """
     OPTIONAL MATCH (c)-[:COVERS_TOPIC]->(t:Topic)
     OPTIONAL MATCH (t)-[:HAS_RESOURCE]->(r:Resource)
     RETURN c {.code, .name_en, .name_ar} AS course,
@@ -167,11 +189,11 @@ def get_course_topics_and_resources(course_code):
            r {.id, .title, .type, .url} AS resource
     ORDER BY t.id, r.id
     """
-    rows = run_query(query, {"code": code})
+    rows = run_query(query, {"code": code, "raw": raw})
     if isinstance(rows, dict):
         return rows
     if not rows:
-        return {"status": "not_found", "message": f"Course '{code}' was not found in the graph."}
+        return {"status": "not_found", "message": f"Course '{raw}' was not found in the graph."}
 
     topics = {}
     for row in rows:
