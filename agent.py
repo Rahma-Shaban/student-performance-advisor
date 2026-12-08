@@ -33,9 +33,8 @@ from tools.graph_tool import (
 from tools.ml_tool import predict_performance
 from tools.vector_tool import search_study_material
 
-# ---------------------------------------------------------------------------
-# 1. Configuration & LLM Setup
-# ---------------------------------------------------------------------------
+# LLM Setup
+
 ROOT_DIR = Path(__file__).resolve().parents[0]
 LOGS_DIR = ROOT_DIR / "logs"
 
@@ -56,9 +55,8 @@ model = ChatGoogleGenerativeAI(
     temperature=0,
 )
 
-# ---------------------------------------------------------------------------
-# 2. Existing Tools (ML, ChromaDB RAG, Neo4j Graph)
-# ---------------------------------------------------------------------------
+# Tools 
+
 @tool
 def predict_student_grade(
     hours_studied: float,
@@ -183,9 +181,8 @@ tools_by_name = {t.name: t for t in tools}
 
 model_with_tools = model.bind_tools(tools)
 
-# ---------------------------------------------------------------------------
-# 3. Separate Prompts for Decision LLM and Generation LLM
-# ---------------------------------------------------------------------------
+# Separate Prompts for Decision LLM and Generation LLM
+
 DECISION_PROMPT = """You are the Decision Controller for the Student Performance Advisor.
 Your ONLY job is to inspect the student's question and any previous tool outputs, then decide which tool(s) to call next—or stop calling tools.
 
@@ -220,18 +217,16 @@ Strict Grounding Rules:
 - Always respond in the same language as the student's request (Arabic or English).
 """
 
-# ---------------------------------------------------------------------------
-# 4. Agent State
-# ---------------------------------------------------------------------------
+#  Agent State
+
 class AgentState(TypedDict):
     messages: Annotated[list[AnyMessage], add_messages]
     tool_rounds: int
     stop_reason: str  # "", "completed", "missing_info", or "max_rounds_reached"
 
 
-# ---------------------------------------------------------------------------
-# 5. Helper Functions
-# ---------------------------------------------------------------------------
+# Helper Functions
+
 def _normalize_chat_history(chat_history):
     """Convert chat_history items into clean HumanMessage/AIMessage objects.
 
@@ -314,9 +309,8 @@ def _collect_tool_results(turn_messages):
     return tool_results
 
 
-# ---------------------------------------------------------------------------
-# 6. LangGraph Nodes & Routing
-# ---------------------------------------------------------------------------
+# LangGraph Nodes & Routing
+
 def decision_node(state):
     """Decision LLM: selects the next tool(s) to call or sets an explicit stop_reason."""
     msgs = [SystemMessage(DECISION_PROMPT)] + state["messages"]
@@ -378,12 +372,10 @@ def generation_node(state):
     """Generation LLM (base model): produces the final grounded answer."""
     msgs = state["messages"]
 
-    # Get the latest student question (and keep earlier turns if in multi-turn chat)
     human_indices = [i for i, m in enumerate(msgs) if isinstance(m, HumanMessage)]
     last_human_idx = human_indices[-1]
     question = _extract_text(msgs[last_human_idx].content)
 
-    # Collect ToolMessages produced during this turn
     turn_msgs = msgs[last_human_idx:]
     evidence = [
         f"{m.name}: {m.content}"
@@ -429,9 +421,8 @@ def generation_node(state):
     return {"messages": [reply]}
 
 
-# ---------------------------------------------------------------------------
-# 7. Build & Compile the LangGraph Workflow
-# ---------------------------------------------------------------------------
+# Build & Compile the LangGraph Workflow
+
 builder = StateGraph(AgentState)
 
 builder.add_node("decision_node", decision_node)
@@ -452,9 +443,7 @@ builder.add_edge("generation_node", END)
 agent = builder.compile()
 
 
-# ---------------------------------------------------------------------------
-# 8. Logging & Public Runner
-# ---------------------------------------------------------------------------
+#  Logging & Public Runner
 def _save_run_log(user_query, total_rounds, stop_reason, tool_results, final_answer):
     """Save a timestamped JSON trace of the run inside logs/."""
     LOGS_DIR.mkdir(parents=True, exist_ok=True)
