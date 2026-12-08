@@ -1,17 +1,4 @@
-"""
-Student Performance Advisor — Neo4j Knowledge Graph Tool
-
-Connects to a Neo4j database seeded from `artifacts/seed_graph.cypher` and
-provides clean query functions for:
-  1. Course prerequisites         (Course -[:HAS_PREREQUISITE]-> Course)
-  2. Course topics & resources    (Course -[:COVERS_TOPIC]-> Topic -[:HAS_RESOURCE]-> Resource)
-  3. Department credit curriculum (Department -[:HAS_REQUIREMENT]-> Requirement -[:INCLUDES]-> Course)
-
-Run standalone test (and seed the graph):
-    python tools/graph_tool.py
-"""
-
-from __future__ import annotations
+"""Neo4j Knowledge Graph tool for the Student Performance Advisor."""
 
 import atexit
 import json
@@ -22,33 +9,21 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from neo4j import GraphDatabase
-from neo4j.exceptions import AuthError, DriverError, Neo4jError, ServiceUnavailable
+from neo4j.exceptions import Neo4jError, ServiceUnavailable
 
-# ---------------------------------------------------------------------------
-# Configuration & Paths
-# ---------------------------------------------------------------------------
 ROOT_DIR = Path(__file__).resolve().parents[1]
 SEED_CYPHER_PATH = ROOT_DIR / "artifacts" / "seed_graph.cypher"
-
-# Load credentials (NEO4J_URI, NEO4J_USER/NEO4J_USERNAME, NEO4J_PASSWORD, NEO4J_DATABASE)
 load_dotenv(ROOT_DIR / ".env")
 
 VALID_DEPARTMENTS = ("CS", "IS", "IT", "AI")
+NEO4J_DATABASE = os.getenv("NEO4J_DATABASE", "").strip() or None
 
-# Shared Neo4j Driver (lazily initialized once and closed automatically on exit)
+# Shared Neo4j driver reused across queries instead of reconnecting each time
 _driver = None
 
 
-# ---------------------------------------------------------------------------
-# Centralized Connection & Query Helpers
-# ---------------------------------------------------------------------------
-def _get_database() -> str | None:
-    """Return optional NEO4J_DATABASE from .env (None uses the server default)."""
-    return os.getenv("NEO4J_DATABASE", "").strip() or None
-
-
-def _get_driver():
-    """Return a shared, verified Neo4j Driver (created once and reused across queries)."""
+def get_driver():
+    """Create and verify one shared Neo4j driver on first use."""
     global _driver
     if _driver is not None:
         return _driver
@@ -56,17 +31,13 @@ def _get_driver():
     uri = os.getenv("NEO4J_URI", "").strip()
     user = (os.getenv("NEO4J_USER") or os.getenv("NEO4J_USERNAME") or "").strip()
     password = os.getenv("NEO4J_PASSWORD", "").strip()
-
     if not uri or not user or not password:
-        raise ValueError(
-            "Missing Neo4j credentials. Set NEO4J_URI, NEO4J_USER "
-            "(or NEO4J_USERNAME), and NEO4J_PASSWORD in .env."
-        )
+        raise ValueError("Missing NEO4J_URI, NEO4J_USER (or NEO4J_USERNAME), or NEO4J_PASSWORD in .env.")
 
     driver = GraphDatabase.driver(uri, auth=(user, password))
     try:
         driver.verify_connectivity()
-    except (AuthError, ServiceUnavailable, DriverError, Neo4jError):
+    except Exception:
         driver.close()
         raise
 
@@ -74,8 +45,8 @@ def _get_driver():
     return _driver
 
 
-def close_driver() -> None:
-    """Close the shared Neo4j Driver if it is open."""
+def close_driver():
+    """Close the shared Neo4j driver when the program exits."""
     global _driver
     if _driver is not None:
         _driver.close()
@@ -85,247 +56,194 @@ def close_driver() -> None:
 atexit.register(close_driver)
 
 
-def _neo4j_error(exc: Exception) -> dict:
-    """Build a clear error dictionary for known Neo4j and configuration errors."""
-    if isinstance(exc, AuthError):
-        return {
-            "status": "error",
-            "message": f"Neo4j authentication failed (check NEO4J_USER and NEO4J_PASSWORD): {exc}",
-        }
-    if isinstance(exc, ServiceUnavailable):
-        return {
-            "status": "error",
-            "message": f"Could not connect to Neo4j (check NEO4J_URI and database status): {exc}",
-        }
-    return {"status": "error", "message": str(exc)}
-
-
-def _run_query(cypher: str, **params) -> tuple[list[dict] | None, dict | None]:
-    """Execute a read query in a managed Session and return (records, error)."""
+def run_query(query, params=None):
+    """Run a Cypher query and return a list of row dicts, or an error dict."""
     try:
-        driver = _get_driver()
-        with driver.session(database=_get_database()) as session:
-            result = session.run(cypher, **params)
-            return [record.data() for record in result], None
-    except (ValueError, AuthError, ServiceUnavailable, DriverError, Neo4jError) as exc:
-        return None, _neo4j_error(exc)
+        with get_driver().session(database=NEO4J_DATABASE) as session:
+            return [record.data() for record in session.run(query, params or {})]
+    except (ValueError, ServiceUnavailable, Neo4jError) as e:
+        return {"status": "error", "message": f"Neo4j error: {e}"}
+    except Exception as e:
+        return {"status": "error", "message": f"Unexpected error: {e}"}
 
 
-def _normalize_course_code(course_code: str) -> str:
-    """Normalize course codes like 'ai330' or ' ai 330 ' to 'AI 330'."""
-    cleaned = course_code.strip().upper()
-    return re.sub(r"^([A-Z]+)\s*(\d+)$", r"\1 \2", cleaned)
+def normalize_course_code(course_code):
+    """Turn inputs like 'ai330' or ' ai 330 ' into 'AI 330'."""
+    return re.sub(r"^([A-Z]+)\s*(\d+)$", r"\1 \2", course_code.strip().upper())
 
 
-# ---------------------------------------------------------------------------
-# 1. Seed Helper
-# ---------------------------------------------------------------------------
-def seed_database(cypher_path: str | Path = SEED_CYPHER_PATH) -> dict:
-    """Execute all Cypher statements in `artifacts/seed_graph.cypher` to populate Neo4j.
+def seed_database(cypher_path=SEED_CYPHER_PATH):
+    """Populate Neo4j using the seed Cypher file."""
 
-    Safe to run multiple times without duplicating nodes or relationships
-    because the Cypher script uses `IF NOT EXISTS` and `MERGE`.
-    """
     path = Path(cypher_path)
-    try:
-        raw_lines = path.read_text(encoding="utf-8").splitlines()
-    except FileNotFoundError:
-        return {"status": "error", "message": f"Seed file not found: {path}"}
-    except OSError as exc:
-        return {"status": "error", "message": f"Failed to read seed file '{path}': {exc}"}
 
-    # Strip full-line '//' comments while keeping 'https://' URLs intact
-    code_only = "\n".join(line for line in raw_lines if not line.strip().startswith("//"))
-    statements = [stmt.strip() for stmt in code_only.split(";") if stmt.strip()]
+    # Read the Cypher file
+    try:
+        code = path.read_text(encoding="utf-8")
+    except OSError as e:
+        return {
+            "status": "error",
+            "message": f"Could not read seed file '{path}': {e}"
+        }
+
+    # Remove full-line comments
+    lines = code.splitlines()
+    lines = [line for line in lines if not line.strip().startswith("//")]
+    code = "\n".join(lines)
+
+    # Split the file into separate Cypher statements
+    statements = [stmt.strip() for stmt in code.split(";") if stmt.strip()]
 
     if not statements:
-        return {"status": "error", "message": f"Seed file '{path}' contains no Cypher statements."}
+        return {
+            "status": "error",
+            "message": f"Seed file '{path}' contains no Cypher statements."
+        }
 
+    # Execute each statement in Neo4j
     try:
-        driver = _get_driver()
-        with driver.session(database=_get_database()) as session:
-            for stmt in statements:
-                result = session.run(stmt)
-                result.consume()
-    except (ValueError, AuthError, ServiceUnavailable, DriverError, Neo4jError) as exc:
-        return _neo4j_error(exc)
+        with get_driver().session(database=NEO4J_DATABASE) as session:
+            for statement in statements:
+                session.run(statement).consume()
+
+    except (ValueError, ServiceUnavailable, Neo4jError) as e:
+        return {
+            "status": "error",
+            "message": f"Neo4j seeding error: {e}"
+        }
+
+    except Exception as e:
+        return {
+            "status": "error",
+            "message": f"Unexpected seeding error: {e}"
+        }
 
     return {
         "status": "success",
         "statements_executed": len(statements),
-        "seed_file": str(path),
+        "seed_file": str(path)
     }
 
 
-# ---------------------------------------------------------------------------
-# 2. Query: Course Prerequisites
-# ---------------------------------------------------------------------------
-def get_course_prerequisites(course_code: str) -> dict:
-    """Return a course and its prerequisite courses.
-
-    Graph pattern: (Course)-[:HAS_PREREQUISITE]->(Course)
-    """
-    if not course_code or not isinstance(course_code, str):
+def get_course_prerequisites(course_code):
+    """Return a course and its prerequisite courses."""
+    if not isinstance(course_code, str) or not course_code.strip():
         return {"status": "error", "message": "Please provide a valid course code (e.g., 'AI 330')."}
 
-    code = _normalize_course_code(course_code)
+    code = normalize_course_code(course_code)
     query = """
-    MATCH (c:Course {code: $course_code})
+    MATCH (c:Course {code: $code})
     OPTIONAL MATCH (c)-[:HAS_PREREQUISITE]->(pre:Course)
-    WITH c, pre ORDER BY pre.code
-    RETURN {
-        code: c.code, name_en: c.name_en, name_ar: c.name_ar,
-        level: c.level, credits: c.credits
-    } AS course,
-    [p IN collect(pre) | {
-        code: p.code, name_en: p.name_en, name_ar: p.name_ar,
-        level: p.level, credits: p.credits
-    }] AS prerequisites
+    RETURN c {.code, .name_en, .name_ar, .level, .credits} AS course,
+           pre {.code, .name_en, .name_ar, .level, .credits} AS prereq
+    ORDER BY pre.code
     """
-
-    records, error = _run_query(query, course_code=code)
-    if error:
-        return error
-    if not records:
+    rows = run_query(query, {"code": code})
+    if isinstance(rows, dict):
+        return rows
+    if not rows:
         return {"status": "not_found", "message": f"Course '{code}' was not found in the graph."}
 
-    return {"status": "success", **records[0]}
+    prereqs = []
+    for row in rows:
+        if row["prereq"] and row["prereq"] not in prereqs:
+            prereqs.append(row["prereq"])
+
+    return {"status": "success", "course": rows[0]["course"], "prerequisites": prereqs}
 
 
-# ---------------------------------------------------------------------------
-# 3. Query: Course Topics & Learning Resources
-# ---------------------------------------------------------------------------
-def get_course_topics_and_resources(course_code: str) -> dict:
-    """Return the topics covered by a course along with their learning resources.
-
-    Graph pattern: (Course)-[:COVERS_TOPIC]->(Topic)-[:HAS_RESOURCE]->(Resource)
-    """
-    if not course_code or not isinstance(course_code, str):
+def get_course_topics_and_resources(course_code):
+    """Return topics and learning resources linked to a course."""
+    if not isinstance(course_code, str) or not course_code.strip():
         return {"status": "error", "message": "Please provide a valid course code (e.g., 'AI 330')."}
 
-    code = _normalize_course_code(course_code)
+    code = normalize_course_code(course_code)
     query = """
-    MATCH (c:Course {code: $course_code})
+    MATCH (c:Course {code: $code})
     OPTIONAL MATCH (c)-[:COVERS_TOPIC]->(t:Topic)
-    OPTIONAL MATCH (t)-[:HAS_RESOURCE]->(res:Resource)
-    WITH c, t, res ORDER BY t.id, res.id
-    WITH c, t,
-         [r IN collect(res) | {id: r.id, title: r.title, type: r.type, url: r.url}] AS resources
-    ORDER BY t.id
-    RETURN {
-        code: c.code, name_en: c.name_en, name_ar: c.name_ar
-    } AS course,
-    collect(CASE WHEN t IS NOT NULL THEN {
-        id: t.id, name: t.name, difficulty: t.difficulty, resources: resources
-    } END) AS topics
+    OPTIONAL MATCH (t)-[:HAS_RESOURCE]->(r:Resource)
+    RETURN c {.code, .name_en, .name_ar} AS course,
+           t {.id, .name, .difficulty} AS topic,
+           r {.id, .title, .type, .url} AS resource
+    ORDER BY t.id, r.id
     """
-
-    records, error = _run_query(query, course_code=code)
-    if error:
-        return error
-    if not records:
+    rows = run_query(query, {"code": code})
+    if isinstance(rows, dict):
+        return rows
+    if not rows:
         return {"status": "not_found", "message": f"Course '{code}' was not found in the graph."}
 
-    return {"status": "success", **records[0]}
+    topics = {}
+    for row in rows:
+        topic = row["topic"]
+        if not topic:
+            continue
+        tid = topic["id"]
+        if tid not in topics:
+            topics[tid] = {**topic, "resources": []}
+        res = row["resource"]
+        if res and res not in topics[tid]["resources"]:
+            topics[tid]["resources"].append(res)
+
+    return {"status": "success", "course": rows[0]["course"], "topics": list(topics.values())}
 
 
-# ---------------------------------------------------------------------------
-# 4. Query: Department Courses & Credit Requirements
-# ---------------------------------------------------------------------------
-def get_department_curriculum(department_code: str) -> dict:
-    """Return credit requirements and courses for a specific department ('CS', 'IS', 'IT', 'AI').
-
-    Graph pattern: (Department)-[:HAS_REQUIREMENT]->(Requirement)-[:INCLUDES]->(Course)
-    """
-    if not department_code or not isinstance(department_code, str):
-        return {
-            "status": "error",
-            "message": f"Please provide a valid department code: {', '.join(VALID_DEPARTMENTS)}.",
-        }
+def get_department_curriculum(department_code):
+    """Return credit requirements and courses for a department ('CS', 'IS', 'IT', 'AI')."""
+    if not isinstance(department_code, str) or not department_code.strip():
+        return {"status": "error", "message": f"Please provide a valid department code: {', '.join(VALID_DEPARTMENTS)}."}
 
     dept_code = department_code.strip().upper()
     if dept_code not in VALID_DEPARTMENTS:
-        return {
-            "status": "error",
-            "message": f"Unknown department '{dept_code}'. Choose one of: {', '.join(VALID_DEPARTMENTS)}.",
-        }
+        return {"status": "error", "message": f"Unknown department '{dept_code}'. Choose one of: {', '.join(VALID_DEPARTMENTS)}."}
 
     query = """
     MATCH (d:Department {code: $dept_code})-[:HAS_REQUIREMENT]->(r:Requirement)
     OPTIONAL MATCH (r)-[:INCLUDES]->(c:Course)
-    WITH d, r, c ORDER BY r.id, c.level, c.code
-    WITH d, r,
-         [course IN collect(c) | {
-             code: course.code, name_en: course.name_en, name_ar: course.name_ar,
-             level: course.level, credits: course.credits, course_type: course.course_type
-         }] AS courses
-    ORDER BY r.id
-    RETURN {
-        code: d.code, name_en: d.name_en, name_ar: d.name_ar,
-        total_graduation_credits: d.total_graduation_credits
-    } AS department,
-    collect({
-        id: r.id, name_en: r.name_en, name_ar: r.name_ar,
-        total_credits: r.total_credits,
-        mandatory_credits: r.mandatory_credits,
-        elective_credits: r.elective_credits,
-        courses: courses
-    }) AS requirements
+    RETURN d {.code, .name_en, .name_ar, .total_graduation_credits} AS department,
+           r {.id, .name_en, .name_ar, .total_credits, .mandatory_credits, .elective_credits} AS req,
+           c {.code, .name_en, .name_ar, .level, .credits, .course_type} AS course
+    ORDER BY r.id, c.level, c.code
     """
+    rows = run_query(query, {"dept_code": dept_code})
+    if isinstance(rows, dict):
+        return rows
+    if not rows:
+        return {"status": "not_found", "message": f"Department '{dept_code}' was not found. Make sure the database is seeded."}
 
-    records, error = _run_query(query, dept_code=dept_code)
-    if error:
-        return error
-    if not records:
-        return {
-            "status": "not_found",
-            "message": f"Department '{dept_code}' was not found. Make sure the database is seeded.",
-        }
+    requirements = {}
+    for row in rows:
+        req = row["req"]
+        rid = req["id"]
+        if rid not in requirements:
+            requirements[rid] = {**req, "courses": []}
+        course = row["course"]
+        if course and course not in requirements[rid]["courses"]:
+            requirements[rid]["courses"].append(course)
 
-    return {"status": "success", **records[0]}
+    return {"status": "success", "department": rows[0]["department"], "requirements": list(requirements.values())}
 
 
-# ---------------------------------------------------------------------------
-# Standalone CLI Test
-# ---------------------------------------------------------------------------
 if __name__ == "__main__":
-    # Ensure Arabic text prints cleanly on Windows terminals
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
 
     try:
-        print("=== 1. Seeding Neo4j Knowledge Graph ===")
-        seed_result = seed_database()
-        print(json.dumps(seed_result, indent=2, ensure_ascii=False))
+        print("1. Seed:", json.dumps(seed_database(), indent=2, ensure_ascii=False))
+        print("2. Prerequisites (AI 330):", json.dumps(get_course_prerequisites("AI 330"), indent=2, ensure_ascii=False))
+        print("3. Topics & Resources (AI 330):", json.dumps(get_course_topics_and_resources("AI 330"), indent=2, ensure_ascii=False))
 
-        if seed_result.get("status") != "success":
-            print("\nStopping test because Neo4j connection/seeding failed.")
-            sys.exit(1)
-
-        print("\n=== 2. Prerequisites for AI 330 ===")
-        print(json.dumps(get_course_prerequisites("AI 330"), indent=2, ensure_ascii=False))
-
-        print("\n=== 3. Topics & Resources for AI 330 ===")
-        print(json.dumps(get_course_topics_and_resources("AI 330"), indent=2, ensure_ascii=False))
-
-        print("\n=== 4. Curriculum & Credit Requirements for AI Department ===")
-        dept_result = get_department_curriculum("AI")
-        if dept_result.get("status") == "success":
-            dept = dept_result["department"]
-            print(
-                f"Department: {dept['code']} — {dept['name_en']} ({dept['name_ar']}) | "
-                f"Total Graduation Credits: {dept['total_graduation_credits']}"
-            )
-            for req in dept_result["requirements"]:
-                print(
-                    f"  - {req['name_en']} ({req['id']}): "
-                    f"{req['total_credits']} credits "
-                    f"({req['mandatory_credits']} mandatory + {req['elective_credits']} elective) | "
-                    f"{len(req['courses'])} courses"
-                )
-                sample = ", ".join(c["code"] for c in req["courses"][:5])
-                print(f"    Sample courses: {sample} ...")
+        dept = get_department_curriculum("AI")
+        if dept["status"] == "success":
+            summary = {
+                "department": dept["department"],
+                "requirements": [
+                    {**{k: r[k] for k in ("id", "name_en", "total_credits")}, "course_count": len(r["courses"])}
+                    for r in dept["requirements"]
+                ],
+            }
+            print("4. Department Curriculum (AI):", json.dumps(summary, indent=2, ensure_ascii=False))
         else:
-            print(json.dumps(dept_result, indent=2, ensure_ascii=False))
+            print("4. Department Curriculum (AI):", json.dumps(dept, indent=2, ensure_ascii=False))
     finally:
         close_driver()

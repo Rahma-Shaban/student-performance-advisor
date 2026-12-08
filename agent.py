@@ -1,20 +1,15 @@
 """
-Student Performance Advisor — LangGraph Agent (Phase 2)
+Student Performance Advisor — Two-Stage LangGraph Agent
 
-Orchestrates an LLM-powered academic advisor using a LangGraph StateGraph with:
-  - 3 callable tools:
-      1. predict_student_grade   (Scikit-Learn ML regression)
-      2. search_study_guides     (ChromaDB vector RAG search)
-      3. query_curriculum_graph  (Neo4j knowledge graph)
-  - Bounded reasoning loop (maximum 5 tool-calling iterations, stopping early when ready)
-  - Graceful error handling (tool errors are returned as JSON, never crashing the agent)
-  - Structured iteration logging to console and `logs/`
+Architecture:
+    START -> decision_node -> [tool_calls & tool_rounds < 5?]
+                                 |-- Yes -> tool_node -> decision_node
+                                 |-- No  -> generation_node -> END
 
-Run a quick standalone check:
-    python agent.py
+- Decision LLM (`model_with_tools`): decides which tools to call or when to stop.
+- Tool Node (`tool_node`): executes ML, ChromaDB RAG, and Neo4j Graph tools safely.
+- Generation LLM (`model`): writes the final grounded answer from collected observations.
 """
-
-from __future__ import annotations
 
 import json
 import os
@@ -24,7 +19,7 @@ from pathlib import Path
 from typing import Annotated, Literal, Optional, TypedDict
 
 from dotenv import load_dotenv
-from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import tool
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langgraph.graph import END, START, StateGraph
@@ -39,38 +34,30 @@ from tools.ml_tool import predict_performance
 from tools.vector_tool import search_study_material
 
 # ---------------------------------------------------------------------------
-# Configuration
+# 1. Configuration & LLM Setup
 # ---------------------------------------------------------------------------
 ROOT_DIR = Path(__file__).resolve().parents[0]
 LOGS_DIR = ROOT_DIR / "logs"
-MAX_ITERATIONS = 5
+
+MAX_ROUNDS = 5
+MAX_ITERATIONS = MAX_ROUNDS  
 
 load_dotenv(ROOT_DIR / ".env")
 
-SYSTEM_PROMPT = """You are the Student Performance Advisor, a helpful academic AI assistant.
+API_KEY = (os.getenv("LLM_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip()
+LLM_MODEL = os.getenv("LLM_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
 
-You have access to 3 tools:
-1. `predict_student_grade`: Predicts a student's Performance Index (0-100) using our Scikit-Learn regression model.
-   - Requires ALL 5 inputs: hours_studied (0-24), previous_scores (0-100), extracurricular_activities ("Yes" or "No"), sleep_hours (0-24), and sample_papers_practiced (0-20).
-   - IMPORTANT: If the student asks for a grade prediction but does not provide all 5 inputs, DO NOT guess or invent missing values. Politely ask the student for the missing details.
-   - For "what-if" scenarios (e.g., studying more hours), call the tool for both the current and improved scenarios and compare the exact numbers.
-2. `search_study_guides`: Searches our ChromaDB library of Data Science course PDFs (Linear Regression, Perceptron, Matrix Multiplication, Chunking, Vectors/Embeddings, LLM Context Windows & RAG, Weeks 1-3).
-   - Use this when a student asks for explanations, study notes, or revision material on a topic.
-3. `query_curriculum_graph`: Queries our Neo4j university curriculum graph.
-   - query_type="prerequisites": Get prerequisite courses for a course code (e.g., "AI 330", "CS 316").
-   - query_type="topics_and_resources": Get topics and recommended learning resources for a course code (e.g., "AI 330", "CS 214").
-   - query_type="department_curriculum": Get credit requirements and courses for a department ("CS", "IS", "IT", or "AI").
+if not API_KEY or API_KEY == "your_api_key_here":
+    raise ValueError("Missing LLM_API_KEY in .env. Please add your Google Gemini API key.")
 
-Strict Rules:
-- GROUNDING: Base every predicted grade, course code, prerequisite, credit count, resource URL, and study explanation strictly on tool outputs. Never invent numbers, courses, or sources.
-- EFFICIENCY: Stop calling tools as soon as you have enough information to give a complete answer. Do not make unnecessary tool calls.
-- HONESTY: If a tool returns an error, "not_found", or no passages, tell the user clearly instead of making up an answer.
-- LANGUAGE: Respond clearly in the same language the student uses (English or Arabic).
-"""
-
+model = ChatGoogleGenerativeAI(
+    model=LLM_MODEL,
+    google_api_key=API_KEY,
+    temperature=0,
+)
 
 # ---------------------------------------------------------------------------
-# 1. Convert the 3 Phase-1 Functions into LangGraph Tools
+# 2. Existing Tools (ML, ChromaDB RAG, Neo4j Graph)
 # ---------------------------------------------------------------------------
 @tool
 def predict_student_grade(
@@ -80,27 +67,50 @@ def predict_student_grade(
     sleep_hours: float,
     sample_papers_practiced: float,
 ) -> str:
-    """Predict a student's expected Performance Index (0 to 100) using the ML regression model.
+    """Predict a student's Performance Index (0-100) using the Scikit-Learn regression model.
 
-    All 5 student features are required:
-    - hours_studied: Daily/weekly study hours (0-24).
-    - previous_scores: Prior exam score out of 100 (0-100).
-    - extracurricular_activities: Must be "Yes" or "No".
-    - sleep_hours: Average sleep hours per day (0-24).
-    - sample_papers_practiced: Number of practice question papers solved (0-20).
+    Requires all 5 features:
+    - hours_studied (0-24)
+    - previous_scores (0-100)
+    - extracurricular_activities ("Yes" or "No")
+    - sleep_hours (0-24)
+    - sample_papers_practiced (0-20)
     """
-    try:
-        features = {
-            "Hours Studied": float(hours_studied),
-            "Previous Scores": float(previous_scores),
-            "Extracurricular Activities": str(extracurricular_activities).strip().title(),
-            "Sleep Hours": float(sleep_hours),
-            "Sample Question Papers Practiced": float(sample_papers_practiced),
-        }
-        result = predict_performance(features)
-        return json.dumps(result, ensure_ascii=False)
-    except Exception as exc:  # noqa: BLE001
-        return json.dumps({"status": "error", "message": f"ML tool error: {exc}"}, ensure_ascii=False)
+    errors = []
+
+    numeric_checks = [
+        ("hours_studied", hours_studied, 0, 24),
+        ("previous_scores", previous_scores, 0, 100),
+        ("sleep_hours", sleep_hours, 0, 24),
+        ("sample_papers_practiced", sample_papers_practiced, 0, 20),
+    ]
+    for name, value, low, high in numeric_checks:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            errors.append(f"'{name}' must be a number between {low} and {high}.")
+        elif value != value or not (low <= value <= high): 
+            errors.append(f"'{name}'={value} is out of valid range [{low}, {high}].")
+
+    if not isinstance(extracurricular_activities, str) or extracurricular_activities not in ("Yes", "No"):
+        errors.append("'extracurricular_activities' must be exactly 'Yes' or 'No'.")
+
+    if errors:
+        return json.dumps(
+            {
+                "status": "error",
+                "message": "Invalid ML prediction inputs.",
+                "errors": errors,
+            },
+            ensure_ascii=False,
+        )
+
+    features = {
+        "Hours Studied": float(hours_studied),
+        "Previous Scores": float(previous_scores),
+        "Extracurricular Activities": extracurricular_activities,
+        "Sleep Hours": float(sleep_hours),
+        "Sample Question Papers Practiced": float(sample_papers_practiced),
+    }
+    return json.dumps(predict_performance(features), ensure_ascii=False)
 
 
 @tool
@@ -109,38 +119,29 @@ def search_study_guides(
     top_k: int = 4,
     language: Optional[str] = None,
 ) -> str:
-    """Search the ChromaDB vector store of academic Data Science PDFs for study passages.
+    """Search the ChromaDB vector store of Data Science course PDFs for relevant study passages."""
+    if not query or not query.strip():
+        return json.dumps({"status": "error", "message": "Search query cannot be empty."})
 
-    Args:
-        query: The topic or question to search for (English or Arabic).
-        top_k: Maximum number of relevant passages to return (default 4).
-        language: Optional filter ("en", "ar", or "mixed"). Leave empty to search all.
-    """
-    try:
-        if not query or not query.strip():
-            return json.dumps({"status": "error", "message": "Search query cannot be empty."})
+    k = max(1, min(int(top_k), 8))
+    results = search_study_material(query=query.strip(), top_k=k)
 
-        k = max(1, min(int(top_k), 8))
-        results = search_study_material(query=query.strip(), top_k=k, language=language)
-
-        if not results:
-            return json.dumps(
-                {
-                    "status": "empty",
-                    "query": query,
-                    "count": 0,
-                    "results": [],
-                    "message": "No matching passages were found in the indexed study guides.",
-                },
-                ensure_ascii=False,
-            )
-
+    if not results:
         return json.dumps(
-            {"status": "success", "query": query, "count": len(results), "results": results},
+            {
+                "status": "empty",
+                "query": query,
+                "count": 0,
+                "results": [],
+                "message": "No matching passages were found in the indexed study guides.",
+            },
             ensure_ascii=False,
         )
-    except Exception as exc:  # noqa: BLE001
-        return json.dumps({"status": "error", "message": f"Vector search error: {exc}"}, ensure_ascii=False)
+
+    return json.dumps(
+        {"status": "success", "query": query, "count": len(results), "results": results},
+        ensure_ascii=False,
+    )
 
 
 @tool
@@ -148,80 +149,116 @@ def query_curriculum_graph(
     query_type: Literal["prerequisites", "topics_and_resources", "department_curriculum"],
     code: str,
 ) -> str:
-    """Query the Neo4j academic curriculum knowledge graph.
+    """Query the Neo4j university curriculum graph.
 
     Args:
-        query_type: One of:
-            - "prerequisites": Find prerequisite courses for a course code (e.g., "AI 330").
-            - "topics_and_resources": Find topics and learning resources for a course code (e.g., "CS 214").
-            - "department_curriculum": Find credit requirements and courses for a department ("CS", "IS", "IT", "AI").
-        code: Course code (e.g., "AI 330") or department code (e.g., "AI").
+        query_type: "prerequisites", "topics_and_resources", or "department_curriculum".
+        code: Course code (e.g., "AI 330") or department code ("CS", "IS", "IT", "AI").
     """
-    try:
-        if query_type == "prerequisites":
-            result = get_course_prerequisites(code)
-        elif query_type == "topics_and_resources":
-            result = get_course_topics_and_resources(code)
-        elif query_type == "department_curriculum":
-            result = get_department_curriculum(code)
-        else:
-            result = {
-                "status": "error",
-                "message": (
-                    f"Invalid query_type '{query_type}'. Use 'prerequisites', "
-                    "'topics_and_resources', or 'department_curriculum'."
-                ),
-            }
-        return json.dumps(result, ensure_ascii=False)
-    except Exception as exc:  # noqa: BLE001
-        return json.dumps({"status": "error", "message": f"Graph tool error: {exc}"}, ensure_ascii=False)
+    if query_type == "prerequisites":
+        result = get_course_prerequisites(code)
+    elif query_type == "topics_and_resources":
+        result = get_course_topics_and_resources(code)
+    elif query_type == "department_curriculum":
+        result = get_department_curriculum(code)
+    else:
+        result = {
+            "status": "error",
+            "message": (
+                f"Invalid query_type '{query_type}'. Use 'prerequisites', "
+                "'topics_and_resources', or 'department_curriculum'."
+            ),
+        }
+    return json.dumps(result, ensure_ascii=False)
 
 
-TOOLS = [predict_student_grade, search_study_guides, query_curriculum_graph]
-TOOLS_BY_NAME = {t.name: t for t in TOOLS}
+tools = [
+    predict_student_grade,
+    search_study_guides,
+    query_curriculum_graph,
+]
 
+tools_by_name = {t.name: t for t in tools}
+
+model_with_tools = model.bind_tools(tools)
 
 # ---------------------------------------------------------------------------
-# 2. LangGraph State Definition
+# 3. Separate Prompts for Decision LLM and Generation LLM
+# ---------------------------------------------------------------------------
+DECISION_PROMPT = """You are the Decision Controller for the Student Performance Advisor.
+Your ONLY job is to inspect the student's question and any previous tool outputs, then decide which tool(s) to call next—or stop calling tools.
+
+Available tools:
+1. `predict_student_grade`: Requires ALL 5 inputs (`hours_studied`, `previous_scores`, `extracurricular_activities` as "Yes"/"No", `sleep_hours`, `sample_papers_practiced`).
+   - NEVER guess or invent missing values. If any of the 5 inputs are missing, do NOT call this tool; stop and list the missing inputs.
+   - For "what-if" comparisons, call this tool for both scenarios.
+2. `search_study_guides`: Searches English Data Science course PDFs in ChromaDB (Linear Regression, Perceptron, Matrix Multiplication, Chunking, Vectors/Embeddings, LLM Context Windows & RAG, Weeks 1-3). If the student asks in Arabic, translate the search query to English before calling this tool.
+3. `query_curriculum_graph`: Queries Neo4j for:
+   - `prerequisites` (e.g., code="AI 330")
+   - `topics_and_resources` (e.g., code="AI 330")
+   - `department_curriculum` (code="CS", "IS", "IT", or "AI")
+
+Decision Rules:
+- You may call multiple tools in one round if they are independent, or chain across rounds when one tool's result reveals what to look up next.
+- If a tool returns an error or "not_found" and you cannot fix the input, stop calling tools.
+- Stop calling tools as soon as you have enough information to answer the request.
+- NEVER write the final answer to the student. When no more tools are needed, reply with only a brief internal status note (e.g., "READY" or "MISSING_INFO: previous_scores, sleep_hours, ...").
+"""
+
+GENERATION_PROMPT = """You are the Final Answer Generator for the Student Performance Advisor.
+Write a clear, helpful, well-structured response to the student using ONLY the student's question and the collected tool observations.
+
+Strict Grounding Rules:
+- NEVER invent grades, numbers, course codes, prerequisites, credit counts, resources, URLs, or study passages.
+- If tool observations are "(none)" because required inputs are missing (such as any of the 5 features for grade prediction: Hours Studied, Previous Scores, Extracurricular Activities "Yes"/"No", Sleep Hours, Sample Question Papers Practiced), politely ask the student to provide those exact missing details.
+- If a tool returned an error, "not_found", or empty results, clearly explain that to the student without guessing.
+- If a NOTE says the step limit was reached, clearly organize your response into:
+  1. What Was Found (strictly from the observations)
+  2. What Remains Unfinished (what could not be completed within the step limit)
+- If the student simply greets you or asks what you can do, briefly explain how you can help (grade prediction, Data Science study guide search, and curriculum/prerequisite lookup).
+- Always respond in the same language as the student's request (Arabic or English).
+"""
+
+# ---------------------------------------------------------------------------
+# 4. Agent State
 # ---------------------------------------------------------------------------
 class AgentState(TypedDict):
-    """State passed between nodes in the LangGraph workflow."""
-
-    messages: Annotated[list[BaseMessage], add_messages]  # Conversation + tool messages
-    tool_results: list[dict]                              # Iteration-by-iteration tool log
-    iteration_count: int                                  # Number of tool-calling loops used (0..5)
+    messages: Annotated[list[AnyMessage], add_messages]
+    tool_rounds: int
+    stop_reason: str  # "", "completed", "missing_info", or "max_rounds_reached"
 
 
 # ---------------------------------------------------------------------------
-# 3. LLM Setup & Helpers
+# 5. Helper Functions
 # ---------------------------------------------------------------------------
-_llm = None
-_llm_with_tools = None
+def _normalize_chat_history(chat_history):
+    """Convert chat_history items into clean HumanMessage/AIMessage objects.
+
+    Filters out ToolMessages or internal tool-call messages from earlier turns
+    so prior observations never mix with the current turn.
+    """
+    normalized = []
+    for item in (chat_history or []):
+        if isinstance(item, HumanMessage):
+            normalized.append(item)
+        elif isinstance(item, AIMessage):
+            # Keep only final text replies from previous turns (skip intermediate tool calls)
+            if not getattr(item, "tool_calls", None) and _extract_text(item.content):
+                normalized.append(AIMessage(content=_extract_text(item.content)))
+        elif isinstance(item, dict):
+            role = str(item.get("role", "")).strip().lower()
+            content = str(item.get("content", "")).strip()
+            if not content:
+                continue
+            if role in ("user", "human"):
+                normalized.append(HumanMessage(content=content))
+            elif role in ("assistant", "ai"):
+                normalized.append(AIMessage(content=content))
+    return normalized
 
 
-def _get_llms():
-    """Lazily initialize Gemini chat models (base LLM and tool-bound LLM)."""
-    global _llm, _llm_with_tools
-    if _llm is not None and _llm_with_tools is not None:
-        return _llm, _llm_with_tools
-
-    api_key = (os.getenv("LLM_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip()
-    model_name = os.getenv("LLM_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
-
-    if not api_key or api_key == "your_api_key_here":
-        raise ValueError("Missing LLM_API_KEY in .env. Please add your Google Gemini API key.")
-
-    _llm = ChatGoogleGenerativeAI(
-        model=model_name,
-        google_api_key=api_key,
-        temperature=0,
-    )
-    _llm_with_tools = _llm.bind_tools(TOOLS)
-    return _llm, _llm_with_tools
-
-
-def _extract_text(content) -> str:
-    """Extract plain text safely whether Gemini returns a string or a list of content blocks."""
+def _extract_text(content):
+    """Extract plain text whether Gemini returns a string or a list of content blocks."""
     if isinstance(content, str):
         return content.strip()
     if isinstance(content, list):
@@ -235,144 +272,190 @@ def _extract_text(content) -> str:
     return str(content).strip()
 
 
-def _safe_parse_json(raw: str):
-    """Parse JSON string for cleaner log files; fall back to raw string if not JSON."""
+def _safe_parse_json(raw):
+    """Parse JSON strings cleanly for logs, or keep the raw text on failure."""
     try:
         return json.loads(raw)
-    except json.JSONDecodeError:
+    except (TypeError, json.JSONDecodeError):
         return raw
 
 
-# ---------------------------------------------------------------------------
-# 4. Graph Nodes & Conditional Edge
-# ---------------------------------------------------------------------------
-def llm_node(state: AgentState) -> dict:
-    """Decision & Generation Node: inspects messages and tool outputs.
+def _collect_tool_results(turn_messages):
+    """Extract structured round-by-round tool logs from this turn's messages."""
+    tool_msgs_by_id = {
+        m.tool_call_id: m for m in turn_messages if isinstance(m, ToolMessage)
+    }
 
-    - If iteration_count < MAX_ITERATIONS: can call a tool, ask for missing info, or finish.
-    - If iteration_count >= MAX_ITERATIONS: tools are disabled so the LLM must produce
-      a final grounded summary of what was found and what remains unresolved.
-    """
-    llm, llm_with_tools = _get_llms()
-    iteration_count = state.get("iteration_count", 0)
+    tool_results = []
+    round_num = 0
+    for msg in turn_messages:
+        calls = getattr(msg, "tool_calls", None)
+        if not calls:
+            continue
 
-    prompt_messages: list[BaseMessage] = [SystemMessage(content=SYSTEM_PROMPT), *state["messages"]]
+        # Only count rounds whose tool calls were actually executed in tool_node
+        executed = [tc for tc in calls if tc.get("id") in tool_msgs_by_id]
+        if not executed:
+            continue
 
-    if iteration_count >= MAX_ITERATIONS:
-        # Force a clean final response when the 5-iteration safety limit is reached
-        prompt_messages.append(
-            HumanMessage(
-                content=(
-                    f"[System Limit Reached] You have reached the maximum of {MAX_ITERATIONS} "
-                    "tool iterations. Do NOT request any more tools. Write your final grounded "
-                    "response now with two clear sections:\n"
-                    "1. **What Was Found** (strictly from the tool outputs above)\n"
-                    "2. **What Remains Unresolved** (anything that could not be checked)"
-                )
+        round_num += 1
+        for tc in executed:
+            tmsg = tool_msgs_by_id[tc["id"]]
+            tool_results.append(
+                {
+                    "iteration": round_num,
+                    "timestamp": datetime.now().isoformat(timespec="seconds"),
+                    "action": tc["name"],
+                    "tool_input": tc["args"],
+                    "tool_output": _safe_parse_json(tmsg.content),
+                }
             )
-        )
-        response = llm.invoke(prompt_messages)
+    return tool_results
+
+
+# ---------------------------------------------------------------------------
+# 6. LangGraph Nodes & Routing
+# ---------------------------------------------------------------------------
+def decision_node(state):
+    """Decision LLM: selects the next tool(s) to call or sets an explicit stop_reason."""
+    msgs = [SystemMessage(DECISION_PROMPT)] + state["messages"]
+    response = model_with_tools.invoke(msgs)
+
+    has_calls = bool(getattr(response, "tool_calls", None))
+    if has_calls:
+        stop_reason = "max_rounds_reached" if state["tool_rounds"] >= MAX_ROUNDS else ""
     else:
-        response = llm_with_tools.invoke(prompt_messages)
+        note = _extract_text(response.content).upper()
+        stop_reason = "missing_info" if "MISSING_INFO" in note else "completed"
 
-    return {"messages": [response]}
+    return {"messages": [response], "stop_reason": stop_reason}
 
 
-def tool_node(state: AgentState) -> dict:
-    """Tool Execution Node: safely runs requested tool(s), logs the iteration, and increments count."""
-    last_message = state["messages"][-1]
-    tool_calls = getattr(last_message, "tool_calls", []) or []
+def route_after_decision(state):
+    """Route to tool_node if tools were requested and we are below MAX_ROUNDS."""
+    last = state["messages"][-1]
 
-    # Increment loop counter once per tool-execution iteration
-    current_iteration = state.get("iteration_count", 0) + 1
-    tool_results = list(state.get("tool_results", []))
-    new_messages: list[ToolMessage] = []
+    if getattr(last, "tool_calls", None) and state["tool_rounds"] < MAX_ROUNDS:
+        return "tool_node"
 
-    for call in tool_calls:
-        tool_name = call.get("name", "unknown_tool")
-        tool_args = call.get("args", {})
-        tool_call_id = call.get("id", f"call_{current_iteration}")
+    return "generation_node"
 
-        tool_fn = TOOLS_BY_NAME.get(tool_name)
-        if tool_fn is None:
-            output_str = json.dumps(
-                {"status": "error", "message": f"Tool '{tool_name}' does not exist."}
+
+
+def tool_node(state):
+    """Execute requested tools and return their results."""
+
+    results = []
+
+    for tc in state["messages"][-1].tool_calls:
+        tool_name = tc["name"]
+        tool_args = tc["args"]
+
+        try:
+            result = tools_by_name[tool_name].invoke(tool_args)
+        except Exception as e:
+            result = f"Tool error: {e}"
+
+        print(f"Tool: {tool_name} | Args: {tool_args}")
+
+        results.append(
+            ToolMessage(
+                content=str(result),
+                name=tool_name,
+                tool_call_id=tc["id"]
             )
-        else:
-            try:
-                output_str = str(tool_fn.invoke(tool_args))
-            except Exception as exc:  # noqa: BLE001
-                output_str = json.dumps(
-                    {"status": "error", "message": f"Failed to run '{tool_name}': {exc}"}
-                )
-
-        # Record structured iteration log entry
-        log_entry = {
-            "iteration": current_iteration,
-            "timestamp": datetime.now().isoformat(timespec="seconds"),
-            "action": tool_name,
-            "tool_input": tool_args,
-            "tool_output": _safe_parse_json(output_str),
-        }
-        tool_results.append(log_entry)
-
-        # Print a concise trace to the console for live debugging / demos
-        preview = output_str if len(output_str) <= 220 else output_str[:220] + "..."
-        print(f"[Iteration {current_iteration}/{MAX_ITERATIONS}] Action: {tool_name}")
-        print(f"  Input : {json.dumps(tool_args, ensure_ascii=False)}")
-        print(f"  Output: {preview}")
-
-        new_messages.append(
-            ToolMessage(content=output_str, name=tool_name, tool_call_id=tool_call_id)
         )
 
     return {
-        "messages": new_messages,
-        "tool_results": tool_results,
-        "iteration_count": current_iteration,
+        "messages": results,
+        "tool_rounds": state["tool_rounds"] + 1
     }
 
 
-def should_continue(state: AgentState) -> Literal["tool_node", "__end__"]:
-    """Conditional Edge: decide whether to execute tools or finish the workflow."""
-    last_message = state["messages"][-1]
-    has_tool_calls = bool(getattr(last_message, "tool_calls", None))
 
-    # Continue only if the LLM requested a tool AND we are below the 5-iteration limit
-    if has_tool_calls and state.get("iteration_count", 0) < MAX_ITERATIONS:
-        return "tool_node"
-    return END
+def generation_node(state):
+    """Generation LLM (base model): produces the final grounded answer."""
+    msgs = state["messages"]
+
+    # Get the latest student question (and keep earlier turns if in multi-turn chat)
+    human_indices = [i for i, m in enumerate(msgs) if isinstance(m, HumanMessage)]
+    last_human_idx = human_indices[-1]
+    question = _extract_text(msgs[last_human_idx].content)
+
+    # Collect ToolMessages produced during this turn
+    turn_msgs = msgs[last_human_idx:]
+    evidence = [
+        f"{m.name}: {m.content}"
+        for m in turn_msgs
+        if isinstance(m, ToolMessage)
+    ]
+
+    prompt_parts = []
+    if last_human_idx > 0:
+        history_lines = [
+            f"{'Student' if isinstance(m, HumanMessage) else 'Advisor'}: {_extract_text(m.content)}"
+            for m in msgs[:last_human_idx]
+            if not isinstance(m, ToolMessage) and _extract_text(m.content)
+        ]
+        if history_lines:
+            prompt_parts.append("Previous Conversation:\n" + "\n".join(history_lines))
+
+    prompt_parts.append(f"Question: {question}")
+    prompt_parts.append("Observations:\n" + "\n".join(evidence or ["(none)"]))
+
+    last_decision = msgs[-1]
+    stop_reason = state.get("stop_reason", "")
+
+    if stop_reason == "max_rounds_reached":
+        prompt_parts.append(
+            f"NOTE: Step limit ({MAX_ROUNDS} tool rounds) reached while additional tool calls "
+            "were still requested. Clearly state what was found and what tasks remain unfinished."
+        )
+    elif stop_reason == "missing_info":
+        decision_note = _extract_text(last_decision.content)
+        prompt_parts.append(
+            f"NOTE: Required information is missing ({decision_note}). "
+            "Ask the student for these missing details without inventing values."
+        )
+
+    prompt = "\n\n".join(prompt_parts)
+
+    reply = model.invoke([
+        SystemMessage(GENERATION_PROMPT),
+        HumanMessage(prompt),
+    ])
+
+    return {"messages": [reply]}
 
 
 # ---------------------------------------------------------------------------
-# 5. Build & Compile the LangGraph StateGraph
+# 7. Build & Compile the LangGraph Workflow
 # ---------------------------------------------------------------------------
-def build_advisor_graph():
-    """Construct and compile the 2-node cyclic LangGraph advisor workflow."""
-    workflow = StateGraph(AgentState)
+builder = StateGraph(AgentState)
 
-    workflow.add_node("llm_node", llm_node)
-    workflow.add_node("tool_node", tool_node)
+builder.add_node("decision_node", decision_node)
+builder.add_node("tool_node", tool_node)
+builder.add_node("generation_node", generation_node)
 
-    workflow.add_edge(START, "llm_node")
-    workflow.add_conditional_edges(
-        "llm_node",
-        should_continue,
-        {"tool_node": "tool_node", END: END},
-    )
-    workflow.add_edge("tool_node", "llm_node")
+builder.add_edge(START, "decision_node")
 
-    return workflow.compile()
+builder.add_conditional_edges(
+    "decision_node",
+    route_after_decision,
+    ["tool_node", "generation_node"],
+)
 
+builder.add_edge("tool_node", "decision_node")
+builder.add_edge("generation_node", END)
 
-advisor_graph = build_advisor_graph()
+agent = builder.compile()
 
 
 # ---------------------------------------------------------------------------
-# 6. Logging & Public Runner
+# 8. Logging & Public Runner
 # ---------------------------------------------------------------------------
-def _save_run_log(user_query: str, iteration_count: int, tool_results: list[dict], final_answer: str) -> Path:
-    """Save a timestamped JSON trace of the agent run inside `logs/`."""
+def _save_run_log(user_query, total_rounds, stop_reason, tool_results, final_answer):
+    """Save a timestamped JSON trace of the run inside logs/."""
     LOGS_DIR.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     log_path = LOGS_DIR / f"agent_run_{stamp}.json"
@@ -380,8 +463,9 @@ def _save_run_log(user_query: str, iteration_count: int, tool_results: list[dict
     payload = {
         "timestamp": datetime.now().isoformat(timespec="seconds"),
         "user_query": user_query,
-        "iteration_count": iteration_count,
-        "max_iterations": MAX_ITERATIONS,
+        "total_tool_rounds": total_rounds,
+        "max_rounds": MAX_ROUNDS,
+        "stop_reason": stop_reason,
         "iterations": tool_results,
         "final_answer": final_answer,
     }
@@ -389,31 +473,26 @@ def _save_run_log(user_query: str, iteration_count: int, tool_results: list[dict
     return log_path
 
 
-def run_advisor(
-    user_query: str,
-    chat_history: list[BaseMessage] | None = None,
-    save_log: bool = True,
-) -> dict:
-    """Run one advising turn through the LangGraph agent and return structured results.
+def run_advisor(user_query, chat_history=None, save_log=True):
+    """Run one advising turn through the two-stage LangGraph agent."""
+    history = _normalize_chat_history(chat_history)
+    initial_messages = history + [HumanMessage(content=user_query)]
 
-    Returns:
-        dict with keys: final_answer, iteration_count, tool_results, messages, log_path
-    """
-    initial_messages = list(chat_history or []) + [HumanMessage(content=user_query)]
-
-    initial_state: AgentState = {
+    final_state = agent.invoke({
         "messages": initial_messages,
-        "tool_results": [],
-        "iteration_count": 0,
-    }
+        "tool_rounds": 0,
+        "stop_reason": "",
+    })
 
-    final_state = advisor_graph.invoke(initial_state)
-    final_answer = _extract_text(final_state["messages"][-1].content)
-    iteration_count = final_state.get("iteration_count", 0)
-    tool_results = final_state.get("tool_results", [])
+    messages = final_state["messages"]
+    iteration_count = final_state["tool_rounds"]
+    stop_reason = final_state.get("stop_reason", "")
+    final_answer = _extract_text(messages[-1].content)
+    tool_results = _collect_tool_results(messages[len(history):])
 
     log_path = (
-        _save_run_log(user_query, iteration_count, tool_results, final_answer)
+        _save_run_log(user_query, iteration_count, stop_reason, tool_results, final_answer)
+
         if save_log
         else None
     )
@@ -422,21 +501,18 @@ def run_advisor(
         "final_answer": final_answer,
         "iteration_count": iteration_count,
         "tool_results": tool_results,
-        "messages": final_state["messages"],
+        "messages": messages,
         "log_path": str(log_path) if log_path else None,
     }
 
 
-# ---------------------------------------------------------------------------
-# Standalone Quick Test
-# ---------------------------------------------------------------------------
 if __name__ == "__main__":
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
 
-    sample_query = "What are the prerequisites and learning resources for AI 330?"
+    sample_query = "What are the prerequisites for AI 330 and what resources should I use to study it?"
     print(f"Query: {sample_query}\n")
     result = run_advisor(sample_query)
     print("\n=== Final Grounded Answer ===")
     print(result["final_answer"])
-    print(f"\nIterations used: {result['iteration_count']} | Log saved to: {result['log_path']}")
+    print(f"\nTool rounds used: {result['iteration_count']}/{MAX_ROUNDS} | Log: {result['log_path']}")

@@ -1,23 +1,28 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any
 
+from dotenv import load_dotenv
+from langchain_chroma import Chroma
 from langchain_community.document_loaders import PyPDFLoader
-from langchain_community.vectorstores import Chroma
 from langchain_core.documents import Document
 from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
+load_dotenv(ROOT_DIR / ".env")
+
 DATA_DIR = ROOT_DIR / "data" / "Data Science Sections"
 ARTIFACTS_DIR = ROOT_DIR / "artifacts"
-CHROMA_DIR = ARTIFACTS_DIR / "chroma_db"
+_chroma_env = os.getenv("CHROMA_DB_DIR", "").strip()
+CHROMA_DIR = (ROOT_DIR / _chroma_env) if _chroma_env else (ARTIFACTS_DIR / "chroma_db")
 
 COLLECTION_NAME = "study_material"
-EMBED_MODEL = "paraphrase-multilingual-MiniLM-L12-v2"
+EMBED_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 
 CHUNK_SIZE = 1000
 CHUNK_OVERLAP = 150
@@ -83,6 +88,7 @@ def index_documents(
     )
 
     pdfs = sorted(data_dir.glob("*.pdf"))
+    docs: list[Document] = []
     total_chunks = 0
 
     for pdf_path in pdfs:
@@ -92,7 +98,6 @@ def index_documents(
         loader = PyPDFLoader(str(pdf_path))
         pages = loader.load()
 
-        docs: list[Document] = []
         for page_num, page in enumerate(pages, start=1):
             text = page.page_content or ""
             if not text.strip():
@@ -130,11 +135,14 @@ def index_documents(
 def search_study_material(
     query: str,
     top_k: int = 4,
+    language: str | None = None,
     distance_threshold: float = 1.5,
 ) -> list[dict]:
     """Return relevant passages with source/page metadata from ChromaDB via LangChain."""
+    if not isinstance(query, str) or not query.strip() or top_k <= 0:
+        return []
 
-    if _is_arabic(query):
+    if _is_arabic(query) or (language and language.strip().lower() == "ar"):
         return []
 
     embeddings = _get_embeddings()
@@ -148,7 +156,15 @@ def search_study_material(
     except Exception:
         return []
 
-    results = vectorstore.similarity_search_with_score(query=query, k=top_k)
+    filter_dict: dict[str, Any] = {}
+    if language:
+        filter_dict["language"] = language.strip().lower()
+
+    results = vectorstore.similarity_search_with_score(
+        query=query.strip(),
+        k=int(top_k),
+        filter=filter_dict if filter_dict else None,
+    )
 
     output: list[dict] = []
     for doc, score in results:

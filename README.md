@@ -1,196 +1,157 @@
-#  Student Performance Advisor
+# Student Performance Advisor — Agentic AI
 
-An **Agentic AI Academic Advisor** built with **LangGraph**, **Scikit-Learn ML Regression**, **ChromaDB Vector Store**, and **Neo4j Knowledge Graph**.
+An **Agentic AI Academic Advisor** built with **LangGraph**, **Scikit-Learn ML Regression**, **ChromaDB Vector RAG**, and a **Neo4j Knowledge Graph**.
 
-The advisor evaluates student study patterns, predicts expected exam performance and risk levels, identifies curriculum prerequisites, and delivers grounded, personalized study and revision recommendations.
+The advisor evaluates student study habits, predicts expected exam performance (0–100 scale) and *"what-if"* study improvements, searches course Data Science PDFs, and queries a Neo4j university curriculum graph for prerequisites, topics, learning resources, and department credit requirements.
 
 ---
 
-##  System Architecture
+## System Architecture
 
-The agent implements a cyclic 3-node **LangGraph `StateGraph`** architecture with bounded execution:
+The agent uses a **two-stage LangGraph `StateGraph`** with a separate **Decision LLM** (`model_with_tools`) and **Generation LLM** (`model`), bounded to a maximum of **5 tool-execution rounds** (`MAX_ROUNDS = 5`):
 
-```text
-                      +-------------------+
-                      |   User Inquiry    |
-                      +---------+---------+
-                                |
-                                v
-                      +-------------------+
-                      |   decision_node   | <---------------+
-                      +---------+---------+                 |
-                                |                           |
-                   [Tool Required & Iter < 5?]              |
-                     /                     \                |
-               YES  /                       \ NO / Iter >= 5|
-                   v                         v              |
-          +---------------+         +-----------------+     |
-          |  tools_node   |         |  generate_node  |     |
-          +-------+-------+         +--------+--------+     |
-                  |                          |              |
-                  +--------------------------+              v
-                     Loops back to decision                END
+```mermaid
+flowchart TD
+    Start(["User Question"]) --> State["AgentState<br/>(messages, tool_rounds = 0, stop_reason = '')"]
+    State --> Decision["decision_node<br/>(Decision LLM with Tools)<br/>Select next tool(s) or set stop_reason"]
+    Decision --> Route{"route_after_decision<br/>tool_calls AND tool_rounds < 5?"}
+
+    Route -- "Yes" --> Tool["tool_node<br/>Execute tools safely,<br/>increment tool_rounds"]
+    Tool --> ML["predict_student_grade<br/>(Scikit-Learn)"]
+    Tool --> RAG["search_study_guides<br/>(ChromaDB RAG)"]
+    Tool --> Graph["query_curriculum_graph<br/>(Neo4j Cypher)"]
+    ML --> Decision
+    RAG --> Decision
+    Graph --> Decision
+
+    Route -- "No (completed / missing_info / max_rounds_reached)" --> Gen["generation_node<br/>(Base Generation LLM)<br/>Produce grounded answer from observations"]
+    Gen --> End(["Final Grounded Answer"])
 ```
 
 ### Nodes & Loop Mechanics
-
-- **`decision` Node**: The Decision LLM inspects the student request and conversation state to select the appropriate tool (`ml_tool`, `vector_tool`, or `graph_tool`) or finish when sufficient information is assembled.
-- **Conditional Edge**: Routes to `tools` if a tool invocation was requested and `iteration_count < 5`. If max iterations (`5`) are reached or no further tools are needed, it routes to `generate`.
-- **`tools` Node**: Safely executes the chosen tool, increments `iteration_count`, writes a timestamped record to `logs/`, and loops back to `decision`.
-- **`generate` Node**: The Generation LLM produces the final grounded advice. If 5 iterations were reached, it explicitly states what was found and what inquiries remain unresolved.
+- **`decision_node`**: Uses `model_with_tools` with `DECISION_PROMPT` to choose the next tool(s) or stop and set `stop_reason` (`"completed"`, `"missing_info"`, or `"max_rounds_reached"`). Never generates the final answer.
+- **`route_after_decision`**: Routes to `tool_node` only when tool calls were requested and `tool_rounds < 5`; otherwise routes to `generation_node`.
+- **`tool_node`**: Safely runs each requested tool, catches errors as readable `ToolMessage`s without crashing, prints a console trace, and increments `tool_rounds` once per round.
+- **`generation_node`**: Uses the base `model` (no tools bound) with `GENERATION_PROMPT` to write the final grounded response strictly from collected observations.
 
 ---
 
-##  Project Structure
+## The Three Independent Tools (Phase 1)
+
+| Tool | File | Technology | Responsibility | Saved Artifact |
+| :--- | :--- | :--- | :--- | :--- |
+| **ML Regression** | `tools/ml_tool.py` | `scikit-learn`, `pandas`, `joblib` | Predicts `Performance Index` (0–100) from `Hours Studied`, `Previous Scores`, `Extracurricular Activities`, `Sleep Hours`, and `Sample Question Papers Practiced`. | `artifacts/model.joblib` |
+| **Vector DB (RAG)** | `tools/vector_tool.py` | `chromadb`, `sentence-transformers`, `pypdf` | Indexes 9 Data Science course PDFs in `data/Data Science Sections/` and returns relevant passages with filename and page number. | `artifacts/chroma_db/` |
+| **Knowledge Graph** | `tools/graph_tool.py` | `neo4j` (Cypher) | Seeds and queries `Department` (`CS`, `IS`, `IT`, `AI`), `Requirement`, `Course`, `Topic`, and `Resource` nodes (144 graduation credits, prerequisites, resources). | `artifacts/seed_graph.cypher` |
+
+---
+
+## Project Structure
 
 ```text
 student-performance-advisor/
-├── README.md               # Project documentation & team guide
-├── requirements.txt        # Python package dependencies
-├── .env.example            # Environment variables template
-├── .gitignore              # Git ignore rules
-├── data/                   # Raw & processed student datasets
-│   └── .gitkeep
-├── artifacts/              # Model artifacts, vector storage & Cypher seed
-│   ├── chroma_db/          # Persistent ChromaDB vector storage
-│   │   └── .gitkeep
-│   ├── seed_graph.cypher   # Cypher seed script for Neo4j
-│   └── model.joblib        # Trained scikit-learn regression model (generated)
-├── tools/                  # Modular agent tools
-│   ├── __init__.py         # Tool registry and exports
-│   ├── ml_tool.py          # Regression prediction tool & training script
-│   ├── vector_tool.py      # ChromaDB study guide search & indexer
-│   └── graph_tool.py       # Neo4j Cypher curriculum query & seed loader
-├── agent.py                # LangGraph 3-node agent workflow & state
-├── app.py                  # Interactive CLI chat loop
-└── logs/                   # Timestamped execution logs
-    └── .gitkeep
+├── README.md                          # Documentation, setup guide & Mermaid diagram
+├── requirements.txt                   # Python package dependencies
+├── .env.example                       # Environment variables template
+├── .gitignore                         # Git ignore rules
+├── data/
+│   ├── Student_Performance.csv        # Regression dataset (10,000 rows)
+│   └── Data Science Sections/         # 9 course PDFs indexed into ChromaDB
+├── artifacts/
+│   ├── model.joblib                   # Trained Scikit-Learn LinearRegression pipeline
+│   ├── model_metadata.json            # Model evaluation metrics (MAE, RMSE, R²)
+│   ├── chroma_db/                     # Persistent ChromaDB vector storage
+│   └── seed_graph.cypher              # Neo4j schema & curriculum seed script
+├── tools/
+│   ├── __init__.py                    # Exports all three Phase 1 tools
+│   ├── ml_tool.py                     # ML regression training & prediction tool
+│   ├── vector_tool.py                 # ChromaDB PDF indexer & semantic search tool
+│   └── graph_tool.py                  # Neo4j connection helper, seeder & Cypher queries
+├── agent.py                           # Two-stage LangGraph agent & 3 @tool wrappers
+├── app.py                             # Minimal Streamlit chat UI with tool trace viewer
+└── logs/
+    ├── test_logs.txt                  # Sample end-to-end verification logs
+    └── agent_run_*.json               # Timestamped JSON traces from agent runs
 ```
 
 ---
 
-##  Getting Started
+## Setup & Installation
 
 ### 1. Prerequisites
 - **Python 3.10+**
-- **Neo4j instance** (recommended: Neo4j AuraDB Free cloud instance, or local Docker/Desktop)
+- **Google Gemini API Key** ([Google AI Studio](https://aistudio.google.com/))
+- **Neo4j instance** (recommended: [Neo4j AuraDB Free](https://neo4j.com/cloud/platform/aura-graph-database/), or local Docker/Desktop)
 
-### 2. Setup Virtual Environment
+### 2. Create Virtual Environment & Install Dependencies
 
 ```bash
-# Create virtual environment
 python -m venv venv
 
-# Activate virtual environment
 # Windows (PowerShell):
 .\venv\Scripts\Activate.ps1
 # Windows (CMD):
-.\venv\Scripts\activate.bat
-# Linux/macOS:
+venv\Scripts\activate.bat
+# macOS / Linux:
 source venv/bin/activate
-```
 
-### 3. Install Dependencies
-
-```bash
 pip install -r requirements.txt
 ```
 
-### 4. Configure Environment Variables
+### 3. Configure Environment Variables
 
-Copy `.env.example` to `.env`:
+Copy `.env.example` to `.env` and fill in your credentials:
 
 ```bash
 cp .env.example .env
 ```
 
-Edit `.env` with your credentials:
-
 ```env
-# LLM Settings
 LLM_API_KEY=your_gemini_api_key_here
 LLM_MODEL=gemini-2.5-flash
 
-# Neo4j Settings
-NEO4J_URI=bolt://localhost:7687
-NEO4J_USER=neo4j
-NEO4J_PASSWORD=password
+NEO4J_URI=neo4j+s://xxxxxxxx.databases.neo4j.io
+NEO4J_USERNAME=neo4j
+NEO4J_PASSWORD=your_neo4j_password
+NEO4J_DATABASE=neo4j
 
-# Artifact Paths
 ML_MODEL_PATH=artifacts/model.joblib
 CHROMA_DB_DIR=artifacts/chroma_db
 ```
 
-> **Status:** This repository currently contains the initial project skeleton. Implementation of each tool and the LangGraph agent is in progress across team branches.
-
 ---
 
-##  Running and Seeding Tools Standalone
+## How to Run
 
-Once implemented, each tool file in `tools/` can be executed independently to train models, seed databases, and verify outputs.
-
-### 1. Train the ML Regression Model
-Trains the regression model on student metrics and saves `artifacts/model.joblib`:
+### Step 1 — Build & Test Tools Independently (Phase 1)
 
 ```bash
-python tools/ml_tool.py
+python tools/ml_tool.py      # Trains LinearRegression & saves artifacts/model.joblib
+python tools/vector_tool.py  # Indexes all 9 PDFs into artifacts/chroma_db/
+python tools/graph_tool.py   # Seeds Neo4j & runs sample Cypher queries
 ```
 
-### 2. Seed ChromaDB Vector Database
-Indexes curated academic study guides and revision techniques into `artifacts/chroma_db`:
+### Step 2 — Run the Streamlit Advisor App (Phase 2)
 
 ```bash
-python tools/vector_tool.py
+streamlit run app.py
 ```
 
-### 3. Seed Neo4j Knowledge Graph
-Connects to Neo4j and runs `artifacts/seed_graph.cypher` to create `Course`, `Topic`, and `Resource` nodes with prerequisite relationships:
-
-```bash
-python tools/graph_tool.py
-```
-
----
-
-##  Running the Application
-
-### Interactive CLI Chat Loop
-Launch the interactive command-line advisor:
-
-```bash
-python app.py
-```
-
-**Example queries to try:**
-- *"I study 8 hours a week with 85% attendance and got 70 on my midterm. What is my predicted grade and risk status?"*
-- *"What are the prerequisites for DS301 Machine Learning and what topics does it cover?"*
-- *"Can you give me study strategies and revision tips for tree traversal algorithms?"*
-- *"Help me plan my study schedule for upcoming exams in data structures."*
-
-### Direct Agent Testing
-You can also run a quick verification of `agent.py`:
+Or run a quick standalone terminal check of the agent:
 
 ```bash
 python agent.py
 ```
 
----
-
-##  Team Workstreams & Extension Guide (6 Students)
-
-This modular structure allows the team to work in parallel without merge conflicts:
-
-| Role / Team Member | Primary Files | Key Responsibilities |
-| :--- | :--- | :--- |
-| **1. ML Regression Lead** | `tools/ml_tool.py`, `data/` | Ingest student datasets, engineer features, tune hyperparameters, and train/save the regression model. |
-| **2. Vector DB / RAG Lead** | `tools/vector_tool.py`, `artifacts/chroma_db/` | Collect study guides and learning strategies, chunk documents, generate embeddings, and build semantic search. |
-| **3. Knowledge Graph Lead** | `tools/graph_tool.py`, `artifacts/seed_graph.cypher` | Model courses, topics, prerequisites, and resources in Neo4j and build Cypher query functions. |
-| **4. LangGraph Agent Lead** | `agent.py` | Build the 3-node `StateGraph`, decision/generation prompts, 5-iteration loop, and error handling. |
-| **5. Frontend / UI Lead** | `app.py`, `requirements.txt` | Build the CLI or Streamlit chat interface for interacting with the advisor. |
-| **6. Evaluation & Logging Lead** | `logs/`, `agent.py` | Implement structured iteration logging in `logs/`, run test scenarios, and verify grounded responses. |
+### Example Prompts to Try
+- **Single Tool (Graph):** *"What are the prerequisites for AI 330?"*
+- **Multi-Tool (ML + What-If):** *"I study 6 hours, scored 75 previously, do extracurriculars (Yes), sleep 7 hours, and practiced 4 sample papers. What is my predicted grade, and what if I study 9 hours and practice 8 sample papers?"*
+- **Multi-Tool (Graph + RAG):** *"What are the prerequisites for AI 330 and what do our study guides say about linear regression?"*
+- **Chained Multi-Round (Graph):** *"First find the prerequisite courses for AI 330, and then look up the topics and learning resources for each of those prerequisite courses."*
+- **Missing Info Handling:** *"What is my expected performance index?"*
 
 ---
 
-## 📜 License
+## License
 
 Educational project — Introduction to Data Science (Project 5: Student Performance Advisor).

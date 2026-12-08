@@ -1,8 +1,11 @@
-from pathlib import Path
-import joblib
 import json
+import math
+import os
+from pathlib import Path
 
+import joblib
 import pandas as pd
+from dotenv import load_dotenv
 from sklearn.compose import ColumnTransformer
 from sklearn.linear_model import LinearRegression
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
@@ -11,9 +14,12 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
+load_dotenv(ROOT_DIR / ".env")
+
 DATA_PATH = ROOT_DIR / "data" / "Student_Performance.csv"
 ARTIFACTS_DIR = ROOT_DIR / "artifacts"
-MODEL_PATH = ARTIFACTS_DIR / "model.joblib"
+_model_env = os.getenv("ML_MODEL_PATH", "").strip()
+MODEL_PATH = (ROOT_DIR / _model_env) if _model_env else (ARTIFACTS_DIR / "model.joblib")
 METADATA_PATH = ARTIFACTS_DIR / "model_metadata.json"
 
 TARGET = "Performance Index"
@@ -108,9 +114,11 @@ def _validate(f):
 
     for c in FEATURES:
         v = f[c]
-        if not isinstance(v, TYPES[c]):
+        if isinstance(v, bool) or not isinstance(v, TYPES[c]):
             raise TypeError(f"{c} must be {TYPES[c]}, got {type(v).__name__}")
         if c in RANGES and isinstance(v, (int, float)):
+            if math.isnan(v) or math.isinf(v):
+                raise ValueError(f"{c} must be a finite number, got {v}")
             lo, hi = RANGES[c]
             if not (lo <= v <= hi):
                 warns.append(f"{c}={v} outside range [{lo}, {hi}]")
